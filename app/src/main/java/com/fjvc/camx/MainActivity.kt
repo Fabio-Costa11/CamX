@@ -43,6 +43,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalDensity
@@ -84,8 +88,19 @@ fun AppNavigation() {
     val navController = rememberNavController()
     val cameraViewModel: CameraViewModel = viewModel()
     NavHost(navController = navController, startDestination = "home") {
-        composable("home") { HomeScreen(onStartInspection = { licensePlate -> cameraViewModel.updateLicensePlate(licensePlate); navController.navigate("camera") }) }
-        composable("camera") { CameraScreen(viewModel = cameraViewModel, onReviewClick = { navController.navigate("review") }, onBack = { cameraViewModel.clearSession(); navController.popBackStack() }) }
+        composable("home") {
+            val uiState by cameraViewModel.uiState.collectAsStateWithLifecycle()
+            HomeScreen(
+                sessionLoaded = uiState.sessionLoaded,
+                savedPlate = uiState.licensePlate,
+                savedProofCount = uiState.capturedProofs.size,
+                onContinue = { navController.navigate("camera") },
+                onStartNew = { licensePlate -> cameraViewModel.startNewInspection(licensePlate); navController.navigate("camera") },
+                onDiscard = { cameraViewModel.clearSession() },
+            )
+        }
+        // Voltar da câmara mantém a vistoria: o ecrã inicial oferece continuá-la ou descartá-la.
+        composable("camera") { CameraScreen(viewModel = cameraViewModel, onReviewClick = { navController.navigate("review") }, onBack = { navController.popBackStack() }) }
         composable("review") { ReviewScreen(viewModel = cameraViewModel, onSendReport = { cameraViewModel.shareReportAndFinish(); navController.popBackStack("home", inclusive = false) }, onBack = { navController.popBackStack() }) }
     }
 }
@@ -93,22 +108,98 @@ fun AppNavigation() {
 // --- TELAS ---
 
 @Composable
-fun HomeScreen(onStartInspection: (String) -> Unit) {
+private fun proofCountText(count: Int): String =
+    if (count == 0) stringResource(R.string.proof_count_zero) else pluralStringResource(R.plurals.proof_count, count, count)
+
+/**
+ * Ecrã inicial. Se houver uma vistoria guardada, oferece continuá-la ou descartá-la. Uma matrícula
+ * diferente da guardada só começa depois de confirmar que as provas anteriores são apagadas.
+ */
+@Composable
+fun HomeScreen(
+    sessionLoaded: Boolean,
+    savedPlate: String,
+    savedProofCount: Int,
+    onContinue: () -> Unit,
+    onStartNew: (String) -> Unit,
+    onDiscard: () -> Unit,
+) {
     var licensePlate by remember { mutableStateOf("") }
+    var confirmReplace by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val hasSaved = savedPlate.isNotBlank()
+    val savedProofsText = proofCountText(savedProofCount)
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        // imePadding: com o ecrã de ponta a ponta, o teclado tapava o botão "Iniciar Vistoria".
+        modifier = Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(imageVector = Icons.Default.NoPhotography, contentDescription = "App Logo", modifier = Modifier.size(120.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(imageVector = Icons.Default.NoPhotography, contentDescription = stringResource(R.string.cd_app_logo), modifier = Modifier.size(120.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(modifier = Modifier.height(16.dp))
-        Text("Vistoria Forense", style = MaterialTheme.typography.headlineLarge)
+        Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineLarge)
         Spacer(modifier = Modifier.height(32.dp))
-        OutlinedTextField(value = licensePlate, onValueChange = { licensePlate = it.uppercase() }, label = { Text("Matrícula do Veículo") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Spacer(modifier = Modifier.height(16.dp))
-        Button(onClick = { onStartInspection(licensePlate) }, enabled = licensePlate.isNotBlank(), modifier = Modifier.fillMaxWidth().height(50.dp)) {
-            Text("Iniciar Vistoria", fontSize = 16.sp)
+        if (hasSaved) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(stringResource(R.string.home_saved_title), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.home_saved_summary, savedPlate, savedProofsText), style = MaterialTheme.typography.bodyMedium)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                        Text(stringResource(R.string.home_continue, savedPlate), fontSize = 16.sp)
+                    }
+                    TextButton(onClick = { confirmDiscard = true }, modifier = Modifier.align(Alignment.End)) {
+                        Text(stringResource(R.string.home_discard))
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+            Text(stringResource(R.string.home_or_new), style = MaterialTheme.typography.labelLarge)
+            Spacer(modifier = Modifier.height(8.dp))
         }
+        OutlinedTextField(value = licensePlate, onValueChange = { licensePlate = it.uppercase() }, label = { Text(stringResource(R.string.home_plate_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(
+            onClick = {
+                when (decideStart(licensePlate, savedPlate, savedProofCount)) {
+                    StartAction.CONTINUE_SAVED -> onContinue()
+                    StartAction.CONFIRM_REPLACE -> confirmReplace = true
+                    StartAction.START_NEW -> onStartNew(licensePlate.trim())
+                }
+            },
+            enabled = sessionLoaded && licensePlate.isNotBlank(),
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) {
+            Text(stringResource(R.string.home_start), fontSize = 16.sp)
+        }
+    }
+
+    if (confirmReplace) {
+        val newPlate = licensePlate.trim()
+        AlertDialog(
+            onDismissRequest = { confirmReplace = false },
+            title = { Text(stringResource(R.string.replace_title)) },
+            text = { Text(stringResource(R.string.replace_text, savedPlate, savedProofsText, newPlate)) },
+            confirmButton = {
+                TextButton(onClick = { confirmReplace = false; onStartNew(newPlate) }) { Text(stringResource(R.string.replace_confirm, newPlate)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReplace = false }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text(stringResource(R.string.discard_title, savedPlate)) },
+            text = { Text(if (savedProofCount == 0) stringResource(R.string.discard_text_empty) else stringResource(R.string.discard_text, savedProofsText)) },
+            confirmButton = {
+                TextButton(onClick = { confirmDiscard = false; onDiscard() }) { Text(stringResource(R.string.discard_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDiscard = false }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
     }
 }
 
@@ -163,7 +254,7 @@ fun CameraScreen(viewModel: CameraViewModel, onReviewClick: () -> Unit, onBack: 
                             Text(uiState.gpsCoordinates, fontSize = 12.sp)
                         }
                     },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, stringResource(R.string.cd_back)) } },
                     actions = {
                         IconButton(onClick = { viewModel.onFlashModeClick() }) {
                             val flashIcon = when (uiState.flashMode) {
@@ -171,7 +262,7 @@ fun CameraScreen(viewModel: CameraViewModel, onReviewClick: () -> Unit, onBack: 
                                 FlashMode.ON -> R.drawable.ic_flash_on
                                 FlashMode.TORCH -> R.drawable.ic_highlight
                             }
-                            Icon(painterResource(id = flashIcon), "Flash")
+                            Icon(painterResource(id = flashIcon), stringResource(R.string.cd_flash))
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.5f), titleContentColor = Color.White, navigationIconContentColor = Color.White, actionIconContentColor = Color.White)
@@ -182,9 +273,9 @@ fun CameraScreen(viewModel: CameraViewModel, onReviewClick: () -> Unit, onBack: 
                     containerColor = Color.Black.copy(alpha = 0.5f),
                     contentColor = Color.White
                 ) {
-                    IconButton(onClick = { viewModel.onFlipCameraClick() }) { Icon(Icons.Default.Cameraswitch, "Alternar Câmara") }
+                    IconButton(onClick = { viewModel.onFlipCameraClick() }) { Icon(Icons.Default.Cameraswitch, stringResource(R.string.cd_switch_camera)) }
                     Spacer(modifier = Modifier.weight(1f))
-                    val captureEnabled = !uiState.isProcessing && uiState.capturedProofs.size < 10
+                    val captureEnabled = !uiState.isProcessing && uiState.capturedProofs.size < CameraViewModel.MAX_PROOFS
                     FloatingActionButton(
                         onClick = { if (captureEnabled) viewModel.onCertifyButtonClick(imageCapture) },
                         containerColor = if (captureEnabled) MaterialTheme.colorScheme.primary else Color.Gray,
@@ -192,12 +283,12 @@ fun CameraScreen(viewModel: CameraViewModel, onReviewClick: () -> Unit, onBack: 
                         if (uiState.isProcessing) {
                             CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)
                         } else {
-                            Icon(Icons.Default.PhotoCamera, "Capturar")
+                            Icon(Icons.Default.PhotoCamera, stringResource(R.string.cd_capture))
                         }
                     }
                     Spacer(modifier = Modifier.weight(1f))
                     BadgedBox(badge = { if (uiState.capturedProofs.isNotEmpty()) Badge { Text("${uiState.capturedProofs.size}") } }) {
-                        IconButton(onClick = onReviewClick) { Icon(Icons.Default.PhotoLibrary, "Revisão") }
+                        IconButton(onClick = onReviewClick) { Icon(Icons.Default.PhotoLibrary, stringResource(R.string.cd_review)) }
                     }
                 }
             }
@@ -234,7 +325,7 @@ fun CameraScreen(viewModel: CameraViewModel, onReviewClick: () -> Unit, onBack: 
                     Box(contentAlignment = Alignment.Center) {
                          Box(modifier = Modifier.size(120.dp).border(2.dp, Color.White, CircleShape)) {
                             uiState.currentProofBeingProcessed?.let { proof ->
-                                AsyncImage(model = proof.filePath, contentDescription = "Thumbnail", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape))
+                                AsyncImage(model = proof.filePath, contentDescription = stringResource(R.string.cd_thumbnail), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape))
                             }
                         }
                     }
@@ -251,23 +342,23 @@ fun ReviewScreen(viewModel: CameraViewModel, onSendReport: () -> Unit, onBack: (
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Revisão: ${uiState.licensePlate}") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } }
+                title = { Text(stringResource(R.string.review_title, uiState.licensePlate)) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, stringResource(R.string.cd_back)) } }
             )
         },
         bottomBar = {
             BottomAppBar(containerColor = MaterialTheme.colorScheme.surface) {
                 Button(onClick = onSendReport, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1ED760))) {
-                    Icon(Icons.Default.Send, contentDescription = "Enviar")
+                    Icon(Icons.Default.Send, contentDescription = stringResource(R.string.cd_send))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("ENVIAR RELATÓRIO", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.review_send), color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             }
         }
     ) { paddingValues ->
         if (uiState.capturedProofs.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
-                Text("Nenhuma foto capturada.", textAlign = TextAlign.Center)
+                Text(stringResource(R.string.review_empty), textAlign = TextAlign.Center)
             }
         } else {
             LazyVerticalGrid(
@@ -279,9 +370,9 @@ fun ReviewScreen(viewModel: CameraViewModel, onSendReport: () -> Unit, onBack: (
             ) {
                 items(uiState.capturedProofs) { proof ->
                     Box(modifier = Modifier.aspectRatio(1f)) {
-                        AsyncImage(model = proof.filePath, contentDescription = "Prova Capturada", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
+                        AsyncImage(model = proof.filePath, contentDescription = stringResource(R.string.cd_proof), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
                         IconButton(onClick = { viewModel.removeProof(proof) }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape)) {
-                            Icon(Icons.Default.Close, contentDescription = "Eliminar", tint = Color.White)
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.cd_delete), tint = Color.White)
                         }
                     }
                 }

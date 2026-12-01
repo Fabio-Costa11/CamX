@@ -13,6 +13,7 @@ import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -53,7 +54,8 @@ data class CameraUiState(
     val flashMode: FlashMode = FlashMode.OFF,
     val isLocationServiceEnabled: Boolean = false,
     val gpsStatus: GpsStatus = GpsStatus.IDLE,
-    val gpsCoordinates: String = "A aguardar permissões...",
+    val gpsCoordinates: String = "",
+    val sessionLoaded: Boolean = false, // A sessão guardada já foi lida (ou não existe).
     val licensePlate: String = "",
     val capturedProofs: List<ProofResult> = emptyList(),
     val currentProofBeingProcessed: ProofResult? = null,
@@ -63,11 +65,14 @@ data class CameraUiState(
 // --- VIEW MODEL ---
 class CameraViewModel(application: Application) : AndroidViewModel(application) {
 
-    private companion object {
-        const val SHARE_DIR = "partilha"
+    companion object {
+        private const val SHARE_DIR = "partilha"
+        const val MAX_PROOFS = 10
     }
 
-    private val _uiState = MutableStateFlow(CameraUiState())
+    private fun str(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+
+    private val _uiState = MutableStateFlow(CameraUiState(gpsCoordinates = application.getString(R.string.gps_waiting_permissions)))
     val uiState = _uiState.asStateFlow()
 
     private val fusedLocationClient: FusedLocationProviderClient = LocationServices.getFusedLocationProviderClient(application)
@@ -110,6 +115,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     it.copy(licensePlate = savedSession.licensePlate, capturedProofs = proofs)
                 }
             }
+            _uiState.update { it.copy(sessionLoaded = true) }
         }
     }
     
@@ -133,14 +139,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearSession() {
         viewModelScope.launch {
-            _uiState.value.capturedProofs.forEach { proof ->
-                try {
-                    val file = File(proof.filePath)
-                    if (file.exists()) { file.delete() }
-                } catch (e: Exception) {
-                    Log.e("CameraViewModel", "Erro ao apagar ficheiro: ${e.message}")
-                }
-            }
+            deleteProofFiles(_uiState.value.capturedProofs)
             sessionManager.clearSession()
         }
         _uiState.update {
@@ -149,17 +148,33 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 capturedProofs = emptyList(),
                 currentProofBeingProcessed = null,
                 gpsStatus = GpsStatus.IDLE,
-                gpsCoordinates = "A aguardar permissões...",
+                gpsCoordinates = str(R.string.gps_waiting_permissions),
                 cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
             )
         }
         checkLocationServicesEnabled()
     }
 
+    private fun deleteProofFiles(proofs: List<ProofResult>) {
+        proofs.forEach { proof ->
+            try {
+                val file = File(proof.filePath)
+                if (file.exists()) { file.delete() }
+            } catch (e: Exception) {
+                Log.e("CameraViewModel", "Erro ao apagar ficheiro: ${e.message}")
+            }
+        }
+    }
+
     // --- MANIPULAÇÃO DE DADOS DA UI ---
 
-    fun updateLicensePlate(plate: String) {
-        _uiState.update { it.copy(licensePlate = plate) }
+    /**
+     * Começa uma vistoria para [plate]. As provas de uma vistoria anterior são apagadas: a matrícula está
+     * gravada nas fotos, por isso nunca passam para outra. O ecrã inicial pergunta antes de chamar isto.
+     */
+    fun startNewInspection(plate: String) {
+        deleteProofFiles(_uiState.value.capturedProofs)
+        _uiState.update { it.copy(licensePlate = plate.trim(), capturedProofs = emptyList(), currentProofBeingProcessed = null) }
         saveCurrentSession()
     }
 
@@ -209,9 +224,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val isEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) || locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
         _uiState.update { it.copy(isLocationServiceEnabled = isEnabled) }
         if (!isEnabled && _uiState.value.permissionsGranted) {
-            _uiState.update { it.copy(gpsStatus = GpsStatus.IDLE, gpsCoordinates = "Serviço de Localização desativado.") }
+            _uiState.update { it.copy(gpsStatus = GpsStatus.IDLE, gpsCoordinates = str(R.string.gps_service_disabled)) }
         } else if (_uiState.value.permissionsGranted && isEnabled) {
-            _uiState.update { it.copy(gpsCoordinates = "A aguardar GPS...") }
+            _uiState.update { it.copy(gpsCoordinates = str(R.string.gps_waiting)) }
         }
     }
 
@@ -222,30 +237,30 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { it.copy(permissionsGranted = true) }
             checkLocationServicesEnabled()
         } else {
-            _uiState.update { it.copy(permissionsGranted = false, gpsCoordinates = "Permissões necessárias.") }
+            _uiState.update { it.copy(permissionsGranted = false, gpsCoordinates = str(R.string.gps_permissions_needed)) }
         }
     }
 
     // --- FLUXO PRINCIPAL DE CAPTURA E PARTILHA ---
 
     fun onCertifyButtonClick(imageCapture: ImageCapture) {
-        if (_uiState.value.capturedProofs.size >= 10) {
-            Toast.makeText(getApplication(), "Limite de 10 fotos atingido.", Toast.LENGTH_SHORT).show()
+        if (_uiState.value.capturedProofs.size >= MAX_PROOFS) {
+            Toast.makeText(getApplication(), str(R.string.toast_photo_limit, MAX_PROOFS), Toast.LENGTH_SHORT).show()
             return
         }
         if (!_uiState.value.isLocationServiceEnabled) {
-            Toast.makeText(getApplication(), "Por favor, ative o serviço de localização.", Toast.LENGTH_LONG).show()
+            Toast.makeText(getApplication(), str(R.string.toast_enable_location), Toast.LENGTH_LONG).show()
             return
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isProcessing = true, currentProofBeingProcessed = null, gpsStatus = GpsStatus.SEARCHING, gpsCoordinates = "🟡 A procurar GPS...") }
-            
+            _uiState.update { it.copy(isProcessing = true, currentProofBeingProcessed = null, gpsStatus = GpsStatus.SEARCHING, gpsCoordinates = str(R.string.gps_searching)) }
+
             val certifiedTime = timeManager.getCertifiedTime()
-            
+
             getLocation { lat, long ->
                 val gpsString = "$lat, $long"
-                _uiState.update { it.copy(gpsStatus = GpsStatus.FOUND, gpsCoordinates = "🟢 $gpsString") }
+                _uiState.update { it.copy(gpsStatus = GpsStatus.FOUND, gpsCoordinates = str(R.string.gps_found, gpsString)) }
                 captureAndProcessImage(imageCapture, lat, long, certifiedTime)
             }
         }
@@ -262,7 +277,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val context = getApplication<Application>().applicationContext
         val proofs = _uiState.value.capturedProofs
         if (proofs.isEmpty()) {
-            Toast.makeText(context, "Não há fotos para partilhar.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, str(R.string.toast_nothing_to_share), Toast.LENGTH_SHORT).show()
             clearSession()
             return
         }
@@ -279,23 +294,25 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             imageUris += FileProvider.getUriForFile(context, authority, shared)
         }
 
-        val shareTextBuilder = StringBuilder("RELATÓRIO DE VISTORIA - MATRÍCULA: ${_uiState.value.licensePlate}\n--------------------------------------------------\n\n")
+        val separator = "--------------------------------------------------\n\n"
+        val shareTextBuilder = StringBuilder(str(R.string.report_header, _uiState.value.licensePlate)).append("\n").append(separator)
         proofs.forEachIndexed { index, proof ->
             val date = WatermarkText.formatDate(proof.timestamp)
-            shareTextBuilder.append("PROVA #${index + 1}\n  FICHEIRO: ${File(proof.filePath).name}\n  SHA-256 DO FICHEIRO: ${proof.hash}\n  DATA/HORA: $date\n  GPS: ${proof.gps}\n  FONTE DO TEMPO: ${proof.timeSource}\n--------------------------------------------------\n\n")
+            shareTextBuilder.append(str(R.string.report_proof, index + 1, File(proof.filePath).name, proof.hash, date, proof.gps, proof.timeSource))
+                .append("\n").append(separator)
         }
         val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = "image/jpeg"
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, imageUris)
             putExtra(Intent.EXTRA_TEXT, shareTextBuilder.toString().trim())
-            putExtra(Intent.EXTRA_SUBJECT, "Vistoria CamX - Matrícula: ${_uiState.value.licensePlate}")
+            putExtra(Intent.EXTRA_SUBJECT, str(R.string.share_subject, _uiState.value.licensePlate))
             // O ClipData leva a permissão de leitura de todas as imagens através do seletor.
             clipData = ClipData.newRawUri("Provas", imageUris.first()).apply {
                 imageUris.drop(1).forEach { addItem(ClipData.Item(it)) }
             }
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(shareIntent, "Partilhar relatório").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val chooser = Intent.createChooser(shareIntent, str(R.string.share_chooser_title)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             context.startActivity(chooser)
         } catch (e: Exception) {
@@ -311,9 +328,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
             .addOnSuccessListener { location: Location? ->
                 if (location != null) onLocationFound(location.latitude, location.longitude)
-                else handleCaptureError("Não foi possível obter a localização GPS.")
+                else handleCaptureError(str(R.string.error_no_location))
             }
-            .addOnFailureListener { handleCaptureError("Erro ao aceder ao GPS: ${it.message}") }
+            .addOnFailureListener { handleCaptureError(str(R.string.error_gps, it.message.orEmpty())) }
     }
 
     private fun captureAndProcessImage(imageCapture: ImageCapture, lat: Double, long: Double, time: CertifiedTime) {
@@ -341,12 +358,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                             _uiState.update { it.copy(isProcessing = false) }
                         }
                     } catch (e: Exception) {
-                        handleCaptureError("Erro ao processar imagem: ${e.message}")
+                        handleCaptureError(str(R.string.error_process_image, e.message.orEmpty()))
                     }
                 }
             }
             override fun onError(exc: ImageCaptureException) {
-                handleCaptureError("Erro ao tirar foto: ${exc.message}")
+                handleCaptureError(str(R.string.error_take_photo, exc.message.orEmpty()))
             }
         })
     }
@@ -354,7 +371,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private fun handleCaptureError(message: String) {
         viewModelScope.launch(Dispatchers.Main) {
             Toast.makeText(getApplication(), message, Toast.LENGTH_SHORT).show()
-            _uiState.update { it.copy(isProcessing = false, gpsStatus = GpsStatus.IDLE, gpsCoordinates = "Falha na captura.") }
+            _uiState.update { it.copy(isProcessing = false, gpsStatus = GpsStatus.IDLE, gpsCoordinates = str(R.string.gps_capture_failed)) }
         }
     }
 

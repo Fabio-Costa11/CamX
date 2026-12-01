@@ -1,3 +1,63 @@
 <resources>
     <string name="app_name">CamX</string>
+
+    <!-- Comuns -->
+    <string name="cancel">Cancelar</string>
+    <string name="cd_back">Voltar</string>
+    <plurals name="proof_count">
+        <item quantity="one">%d prova</item>
+        <item quantity="other">%d provas</item>
+    </plurals>
+    <string name="proof_count_zero">sem provas</string>
+
+    <!-- Ecrã inicial -->
+    <string name="cd_app_logo">Logótipo do CamX</string>
+    <string name="home_title">Vistoria Forense</string>
+    <string name="home_saved_title">Vistoria guardada</string>
+    <string name="home_saved_summary">%1$s · %2$s</string>
+    <string name="home_continue">Continuar vistoria %1$s</string>
+    <string name="home_discard">Descartar</string>
+    <string name="home_or_new">Ou inicie uma vistoria nova</string>
+    <string name="home_plate_label">Matrícula do Veículo</string>
+    <string name="home_start">Iniciar Vistoria</string>
+    <string name="discard_title">Descartar a vistoria %1$s?</string>
+    <string name="discard_text">A vistoria é apagada do telemóvel, com %1$s. Esta ação não pode ser desfeita.</string>
+    <string name="discard_text_empty">A vistoria ainda não tem provas.</string>
+    <string name="discard_confirm">Apagar</string>
+    <string name="replace_title">Já há uma vistoria em curso</string>
+    <string name="replace_text">A vistoria %1$s está guardada (%2$s). Para iniciar a vistoria %3$s, a anterior e as fotos são apagadas.\n\nAs provas não passam para outra matrícula, porque a matrícula fica gravada em cada foto. Para as guardar, cancele, continue a vistoria %1$s e envie o relatório.</string>
+    <string name="replace_confirm">Apagar e iniciar %1$s</string>
+
+    <!-- Câmara -->
+    <string name="cd_flash">Flash</string>
+    <string name="cd_switch_camera">Alternar câmara</string>
+    <string name="cd_capture">Capturar</string>
+    <string name="cd_review">Revisão</string>
+    <string name="cd_thumbnail">Miniatura da última prova</string>
+    <string name="gps_waiting_permissions">A aguardar permissões…</string>
+    <string name="gps_permissions_needed">Permissões necessárias.</string>
+    <string name="gps_service_disabled">Serviço de Localização desativado.</string>
+    <string name="gps_waiting">A aguardar GPS…</string>
+    <string name="gps_searching">🟡 A procurar GPS…</string>
+    <string name="gps_found">🟢 %1$s</string>
+    <string name="gps_capture_failed">Falha na captura.</string>
+    <string name="toast_photo_limit">Atingiu o limite de fotos (%1$d).</string>
+    <string name="toast_enable_location">Por favor, ative o serviço de localização.</string>
+    <string name="error_no_location">Não foi possível obter a localização GPS.</string>
+    <string name="error_gps">Erro ao aceder ao GPS: %1$s</string>
+    <string name="error_take_photo">Erro ao tirar foto: %1$s</string>
+    <string name="error_process_image">Erro ao processar imagem: %1$s</string>
+
+    <!-- Revisão e relatório -->
+    <string name="review_title">Revisão: %1$s</string>
+    <string name="review_empty">Nenhuma foto capturada.</string>
+    <string name="review_send">ENVIAR RELATÓRIO</string>
+    <string name="cd_send">Enviar</string>
+    <string name="cd_proof">Prova capturada</string>
+    <string name="cd_delete">Eliminar</string>
+    <string name="toast_nothing_to_share">Não há fotos para partilhar.</string>
+    <string name="share_chooser_title">Partilhar relatório</string>
+    <string name="share_subject">Vistoria CamX - Matrícula: %1$s</string>
+    <string name="report_header">RELATÓRIO DE VISTORIA - MATRÍCULA: %1$s</string>
+    <string name="report_proof">"PROVA #%1$d\n  FICHEIRO: %2$s\n  SHA-256 DO FICHEIRO: %3$s\n  DATA/HORA: %4$s\n  GPS: %5$s\n  FONTE DO TEMPO: %6$s"</string>
 </resources>
