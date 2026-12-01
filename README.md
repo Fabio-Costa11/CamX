@@ -108,7 +108,7 @@ Também se pode abrir a pasta no Android Studio e usar **Run**. Ao entrar na câ
 | `SessionSerializationTest` | 4 | Sessão em JSON, ida e volta; JSON vazio, em falta ou corrompido |
 | `InspectionStartTest` | 6 | Decisão do ecrã inicial: continuar, começar ou pedir confirmação; comparação de matrículas |
 
-Não há testes instrumentados: `ExampleInstrumentedTest` é o exemplo gerado pelo modelo do projeto. A câmara, o GPS e a partilha dependem do aparelho.
+Não há testes instrumentados: a câmara, o GPS e a partilha dependem do aparelho e foram verificados à mão (ver abaixo).
 
 ### Testes manuais
 
