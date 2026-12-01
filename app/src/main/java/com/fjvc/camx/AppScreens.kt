@@ -1,1 +1,0 @@
-// Este ficheiro foi mesclado com o MainActivity.kt e pode ser eliminado.
