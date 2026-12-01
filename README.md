@@ -1,5 +1,7 @@
 # CamX — vistoria fotográfica com prova de hora e local
 
+[![Android CI](https://github.com/Fabio-Costa11/CamX/actions/workflows/android.yml/badge.svg?branch=master)](https://github.com/Fabio-Costa11/CamX/actions/workflows/android.yml)
+
 CamX é uma app Android para registar vistorias com fotografias, por exemplo o estado de um veículo na entrega e na devolução. Cada foto leva uma marca de água com a matrícula, as coordenadas GPS e a data e a hora (obtidas por NTP sempre que há rede), e fica identificada pelo SHA-256 do ficheiro final. No fim, a vistoria é partilhada como relatório: as imagens e um texto com os dados e o hash de cada prova.
 
 O objetivo é dar a cada foto um registo de **quando** e **onde** foi tirada, difícil de contestar sem ser preciso confiar no relógio do telemóvel.
@@ -15,6 +17,8 @@ As capturas foram tiradas num Samsung Galaxy A35 com a matrícula de teste `AA-0
 ## Funcionalidades
 
 - **Vistoria por matrícula:** a matrícula é introduzida no ecrã inicial e fica associada a todas as provas da vistoria.
+  - Se houver uma vistoria guardada, o ecrã inicial mostra-a ("Continuar vistoria AA-00-AA", com o número de provas) e permite descartá-la, com confirmação.
+  - Uma matrícula diferente da guardada só começa depois de confirmar que as provas anteriores são apagadas. As provas nunca passam para outra matrícula, porque a matrícula está gravada em cada foto.
 - **Câmara (CameraX):**
   - pré-visualização em ecrã inteiro;
   - foco por toque, com indicador no ponto tocado;
@@ -23,7 +27,7 @@ As capturas foram tiradas num Samsung Galaxy A35 com a matrícula de teste `AA-0
   - troca entre câmara traseira e frontal.
 - **Permissões:** a app pede acesso à câmara e à localização ao entrar na câmara.
 - **GPS:** cada captura pede uma localização de alta precisão ao Fused Location Provider. O estado aparece na barra superior: a aguardar, 🟡 a procurar, 🟢 coordenadas.
-- **Hora certificada:** a hora vem de `time.google.com` por NTP, com 3 s de limite. Se o NTP falhar, a app usa o relógio do sistema. A fonte fica escrita na foto: `🔵 NTP` ou `🟠 Sistema`.
+- **Hora certificada:** a hora vem de `time.google.com` por NTP, com 2 tentativas de 3 s e um limite de 6 s para toda a espera, DNS incluído. Se ambas falharem, a app usa o relógio do sistema. A fonte fica escrita na foto: `🔵 NTP` ou `🟠 Sistema`.
 - **Marca de água:** cada foto leva a matrícula, o GPS, a data/hora com fuso horário e a fonte do tempo. O texto é proporcional à resolução e a orientação da foto é corrigida.
 - **Hash SHA-256 do ficheiro:** é calculado sobre o JPEG final, já com a marca de água, e guardado com a prova. Qualquer pessoa pode confirmá-lo sobre a imagem recebida:
   ```bash
@@ -32,7 +36,7 @@ As capturas foram tiradas num Samsung Galaxy A35 com a matrícula de teste `AA-0
   ```
 - **Revisão:** até 10 provas por vistoria, em grelha, com eliminação individual.
 - **Relatório:** a partilha abre o seletor do sistema e envia as imagens e um texto com, para cada prova, o nome do ficheiro, o SHA-256, a data/hora, o GPS e a fonte do tempo. Ao enviar, a vistoria termina e a app volta ao início. As imagens passam para `cache/partilha`, onde a app de destino as pode ler, e essa pasta é esvaziada na partilha seguinte.
-- **Sessão persistente:** a vistoria em curso é guardada em DataStore. Fechar e reabrir a app mantém as provas.
+- **Sessão persistente:** a vistoria em curso é guardada em DataStore. Ao reabrir a app, ou ao voltar da câmara, o ecrã inicial oferece continuá-la.
 
 ## Tecnologias
 
@@ -44,6 +48,7 @@ As capturas foram tiradas num Samsung Galaxy A35 com a matrícula de teste `AA-0
 - **Navigation Compose**, com três ecrãs: início, câmara e revisão
 - **Apache Commons Net**, para o cliente NTP
 - **Coil**, para as miniaturas
+- **JUnit 4**, para os testes JVM, e **GitHub Actions**, para os correr em cada push e pull request
 - Build: Gradle 9.7.1, Android Gradle Plugin 9.4.0, `compileSdk`/`targetSdk` 36, `minSdk` 26
 
 ## Arquitetura
@@ -60,12 +65,17 @@ ReviewScreen┘  ◀── eventos ──────  (captura, GPS, hash,     
 ```
 
 - `CameraViewModel` (`AndroidViewModel`) guarda o estado num `MutableStateFlow<CameraUiState>` e expõe-o só para leitura. Os ecrãs observam-no com `collectAsStateWithLifecycle()`.
-- A captura é feita numa coroutine. Primeiro obtém a hora (`TimeManager.getCertifiedTime()`) e a localização. Depois tira a foto, desenha a marca de água, calcula o SHA-256 do ficheiro final e acrescenta a prova ao estado. Cada alteração grava a sessão.
+- A captura é feita numa coroutine. Primeiro obtém a hora (`timeManager.getCertifiedTime()`) e a localização. Depois tira a foto, desenha a marca de água, calcula o SHA-256 do ficheiro final e acrescenta a prova ao estado. Cada alteração grava a sessão.
+- A lógica sem dependências do Android está em ficheiros próprios, para poder ser testada na JVM. O cliente NTP entra no `TimeManager` através da interface `NtpClient`, por isso os testes podem usar um cliente falso.
 - Ficheiros principais, em `app/src/main/java/com/fjvc/camx/`:
   - `MainActivity.kt`: navegação e ecrãs Compose;
-  - `CameraViewModel.kt`: estado, captura, marca de água, hash e partilha;
-  - `SessionManager.kt`: persistência da sessão;
-  - `TimeManager.kt`: hora NTP com recurso ao sistema.
+  - `CameraViewModel.kt`: estado, captura, desenho da marca de água e partilha;
+  - `SessionManager.kt`: persistência da sessão e a sua serialização em JSON;
+  - `TimeManager.kt`: hora NTP com nova tentativa e recurso ao sistema;
+  - `WatermarkText.kt`: texto da marca de água e formato da data/hora;
+  - `FileHashing.kt`: SHA-256 de um ficheiro;
+  - `InspectionStart.kt`: decisão do ecrã inicial (continuar, começar ou pedir confirmação).
+- Os textos da interface estão em `app/src/main/res/values/strings.xml`.
 
 ## Como correr
 
@@ -79,13 +89,30 @@ git clone <url-do-repositório>
 cd CamX
 ./gradlew assembleDebug          # Windows: gradlew.bat assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest      # testes JVM, sem telemóvel
 ```
 
 Também se pode abrir a pasta no Android Studio e usar **Run**. Ao entrar na câmara pela primeira vez, a app pede acesso à câmara e à localização.
 
 ## Estado dos testes
 
-Não há testes automáticos: `ExampleUnitTest` e `ExampleInstrumentedTest` são os exemplos gerados pelo modelo do projeto. A app foi testada manualmente num Samsung Galaxy A35 com Android 17. Foram verificados:
+### Testes automáticos
+
+24 testes JVM, em `app/src/test/`. O GitHub Actions corre-os com o JDK 17 em cada push e pull request para `master` (`.github/workflows/android.yml`).
+
+| Classe | Testes | O que verifica |
+|---|:---:|---|
+| `TimeManagerTest` | 7 | NTP à primeira tentativa; falha seguida de sucesso; duas falhas (timeout, DNS, outra exceção), que caem para `🟠 Sistema`; um pedido bloqueado, cortado no limite total |
+| `FileHashingTest` | 3 | SHA-256 com os vetores do NIST: ficheiro vazio, "abc" e um milhão de "a" (lido em vários blocos) |
+| `WatermarkTextTest` | 4 | Texto da marca de água com e sem GPS; data no fuso pedido; coordenadas negativas |
+| `SessionSerializationTest` | 4 | Sessão em JSON, ida e volta; JSON vazio, em falta ou corrompido |
+| `InspectionStartTest` | 6 | Decisão do ecrã inicial: continuar, começar ou pedir confirmação; comparação de matrículas |
+
+Não há testes instrumentados: `ExampleInstrumentedTest` é o exemplo gerado pelo modelo do projeto. A câmara, o GPS e a partilha dependem do aparelho.
+
+### Testes manuais
+
+A app foi testada num Samsung Galaxy A35 com Android 17. Foram verificados:
 - as permissões;
 - a pré-visualização, o foco por toque, o zoom e os três modos de flash;
 - o GPS;
@@ -94,7 +121,7 @@ Não há testes automáticos: `ExampleUnitTest` e `ExampleInstrumentedTest` são
 - o hash: o valor guardado pela app coincide com o SHA-256 calculado no PC sobre o ficheiro;
 - a revisão e a eliminação;
 - a partilha, com um envio real em que as imagens e o texto chegaram ao destino;
-- a persistência da sessão.
+- a sessão: reabrir a app depois de a forçar a fechar, continuar e descartar a vistoria, e a pergunta quando se escreve outra matrícula.
 
 O logcat não mostrou falhas nem ANR.
 
@@ -103,9 +130,7 @@ O logcat não mostrou falhas nem ANR.
 - **O hash prova a integridade do ficheiro, mas não é uma assinatura legal.** Mostra que a imagem não mudou desde que a app a gerou. Não usa chave, certificado nem carimbo temporal de uma entidade de confiança, por isso quem alterar a foto pode calcular um hash novo e trocá-lo no relatório. Só serve de prova se o relatório original ficar guardado noutro lado, por exemplo se for enviado logo a outra pessoa.
 - **A hora e o local podem ser falsificados num telemóvel comprometido.**
   - O NTP não é autenticado.
-  - Quando o NTP falha, vale a hora do sistema. A fonte fica indicada na foto.
-  - A app faz uma só tentativa NTP por foto, e uma perda pontual na rede basta para usar a hora do sistema. Nos testes, uma de duas fotos seguidas saiu com `🟠 Sistema` com a rede ligada.
+  - Quando as duas tentativas NTP falham, ou passam 6 s, vale a hora do sistema. A fonte fica indicada na foto.
   - A app não deteta localizações simuladas.
 - **As fotos ficam na cache da app**, que o sistema pode limpar quando falta espaço. Não são copiadas para a galeria.
-- **Ao reabrir, a sessão não aparece logo.** A app volta ao ecrã inicial e as provas só reaparecem depois de introduzir de novo a matrícula. Se a matrícula for outra, as provas ficam associadas a ela.
-- **Os textos estão no código.** A interface está só em português, sem `strings.xml`.
+- **A interface só está em português.** Os textos estão em `strings.xml`, prontos para tradução. O texto da marca de água e as fontes do tempo (`🔵 NTP`, `🟠 Sistema`) ficam fixos no código, porque fazem parte do formato da prova.
