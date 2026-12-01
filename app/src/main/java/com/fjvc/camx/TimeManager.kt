@@ -1,4 +1,4 @@
-package com.example.camx
+package com.fjvc.camx
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers

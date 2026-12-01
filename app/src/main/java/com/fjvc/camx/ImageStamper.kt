@@ -1,4 +1,4 @@
-package com.example.camx
+package com.fjvc.camx
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

@@ -1,4 +1,4 @@
-package com.example.camx
+package com.fjvc.camx
 
 import android.annotation.SuppressLint
 import android.app.Application
@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.*
 import android.location.Location
 import android.location.LocationManager
+import android.media.ExifInterface
 import android.net.Uri
 import android.provider.Settings
 import android.util.Log
@@ -300,7 +301,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     try {
                         val gpsString = "$lat,$long"
                         val date = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.getDefault()).format(Date(time.timestamp))
-                        val watermarkText = "GPS: $gpsString | $date\nFonte do Tempo: ${time.source}"
+                        val watermarkText = "Matrícula: ${_uiState.value.licensePlate}\nGPS: $gpsString | $date\nFonte do Tempo: ${time.source}"
                         addWatermark(photoFile, watermarkText)
                         val imageBytes = photoFile.readBytes()
                         val hash = generateProofHash(imageBytes, gpsString, time.timestamp, time.source)
@@ -339,11 +340,26 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun addWatermark(file: File, text: String) {
         val options = BitmapFactory.Options().apply { inMutable = true }
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath, options)
+        var bitmap = BitmapFactory.decodeFile(file.absolutePath, options)
+        // A CameraX grava a orientação no EXIF; o BitmapFactory ignora-a e o compress descarta-a, por isso rodam-se os píxeis.
+        val rotation = when (ExifInterface(file.absolutePath).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+        if (rotation != 0f) {
+            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(rotation) }, true)
+            bitmap.recycle()
+            bitmap = if (rotated.isMutable) rotated else rotated.copy(Bitmap.Config.ARGB_8888, true)
+        }
         val canvas = Canvas(bitmap)
-        val paint = Paint().apply { color = Color.WHITE; textSize = 36f; textAlign = Paint.Align.LEFT; setShadowLayer(5f, 2f, 2f, Color.BLACK) }
+        // Tamanho do texto proporcional à foto (36 px fixos ficavam ilegíveis numa foto de 12 MP).
+        val textSizePx = minOf(bitmap.width, bitmap.height) * 0.028f
+        val scale = textSizePx / 36f
+        val paint = Paint().apply { color = Color.WHITE; textSize = textSizePx; isAntiAlias = true; textAlign = Paint.Align.LEFT; setShadowLayer(5f * scale, 2f * scale, 2f * scale, Color.BLACK) }
         val backgroundPaint = Paint().apply { color = Color.argb(128, 0, 0, 0) }
-        val padding = 20f
+        val padding = 20f * scale
         var yPos = (bitmap.height - padding)
         val lines = text.split("\n").reversed()
         for (line in lines) {

@@ -1,0 +1,382 @@
+package com.fjvc.camx
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.util.Log
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.enableEdgeToEdge
+import androidx.camera.core.*
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import coil.compose.AsyncImage
+import com.fjvc.camx.ui.theme.CamXTheme
+import kotlinx.coroutines.delay
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            CamXTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    AppNavigation()
+                }
+            }
+        }
+    }
+}
+
+// --- NAVEGAÇÃO ---
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppNavigation() {
+    val navController = rememberNavController()
+    val cameraViewModel: CameraViewModel = viewModel()
+    NavHost(navController = navController, startDestination = "home") {
+        composable("home") { HomeScreen(onStartInspection = { licensePlate -> cameraViewModel.updateLicensePlate(licensePlate); navController.navigate("camera") }) }
+        composable("camera") { CameraScreen(viewModel = cameraViewModel, onReviewClick = { navController.navigate("review") }, onBack = { cameraViewModel.clearSession(); navController.popBackStack() }) }
+        composable("review") { ReviewScreen(viewModel = cameraViewModel, onSendReport = { cameraViewModel.onShareButtonClick(); cameraViewModel.clearSession(); navController.popBackStack("home", inclusive = false) }, onBack = { navController.popBackStack() }) }
+    }
+}
+
+// --- TELAS ---
+
+@Composable
+fun HomeScreen(onStartInspection: (String) -> Unit) {
+    var licensePlate by remember { mutableStateOf("") }
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Icon(imageVector = Icons.Default.NoPhotography, contentDescription = "App Logo", modifier = Modifier.size(120.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(modifier = Modifier.height(16.dp))
+        Text("Vistoria Forense", style = MaterialTheme.typography.headlineLarge)
+        Spacer(modifier = Modifier.height(32.dp))
+        OutlinedTextField(value = licensePlate, onValueChange = { licensePlate = it.uppercase() }, label = { Text("Matrícula do Veículo") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(modifier = Modifier.height(16.dp))
+        Button(onClick = { onStartInspection(licensePlate) }, enabled = licensePlate.isNotBlank(), modifier = Modifier.fillMaxWidth().height(50.dp)) {
+            Text("Iniciar Vistoria", fontSize = 16.sp)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CameraScreen(viewModel: CameraViewModel, onReviewClick: () -> Unit, onBack: () -> Unit) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val imageCapture = remember { ImageCapture.Builder().build() }
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var showThumbnail by remember { mutableStateOf(false) }
+    var tapCoordinates by remember { mutableStateOf(Offset.Zero) }
+    var showFocusIndicator by remember { mutableStateOf(false) }
+
+    // Pede câmara e localização ao entrar; a pré-visualização só é montada com a câmara autorizada.
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        val cameraGranted = result[Manifest.permission.CAMERA] == true
+        val locationGranted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true || result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        viewModel.onPermissionsResult(cameraGranted, locationGranted)
+    }
+    LaunchedEffect(Unit) {
+        fun granted(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+        if (granted(Manifest.permission.CAMERA) && granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            viewModel.onPermissionsResult(cameraGranted = true, locationGranted = true)
+        } else {
+            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }
+    val cameraPermissionGranted = uiState.permissionsGranted || ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    LaunchedEffect(uiState.currentProofBeingProcessed) {
+        if (uiState.currentProofBeingProcessed != null) {
+            showThumbnail = true
+            kotlinx.coroutines.delay(1500L)
+            showThumbnail = false
+            viewModel.onAnimationFinished()
+        }
+    }
+    LaunchedEffect(uiState.flashMode, camera) {
+        camera?.cameraControl?.enableTorch(uiState.flashMode == FlashMode.TORCH)
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(uiState.licensePlate, fontWeight = FontWeight.Bold, color = Color.Yellow)
+                            Text(uiState.gpsCoordinates, fontSize = 12.sp)
+                        }
+                    },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } },
+                    actions = {
+                        IconButton(onClick = { viewModel.onFlashModeClick() }) {
+                            val flashIcon = when (uiState.flashMode) {
+                                FlashMode.OFF -> R.drawable.ic_flash_off
+                                FlashMode.ON -> R.drawable.ic_flash_on
+                                FlashMode.TORCH -> R.drawable.ic_highlight
+                            }
+                            Icon(painterResource(id = flashIcon), "Flash")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Black.copy(alpha = 0.5f), titleContentColor = Color.White, navigationIconContentColor = Color.White, actionIconContentColor = Color.White)
+                )
+            },
+            bottomBar = {
+                BottomAppBar(
+                    containerColor = Color.Black.copy(alpha = 0.5f),
+                    contentColor = Color.White
+                ) {
+                    IconButton(onClick = { viewModel.onFlipCameraClick() }) { Icon(Icons.Default.Cameraswitch, "Alternar Câmara") }
+                    Spacer(modifier = Modifier.weight(1f))
+                    val captureEnabled = !uiState.isProcessing && uiState.capturedProofs.size < 10
+                    FloatingActionButton(
+                        onClick = { if (captureEnabled) viewModel.onCertifyButtonClick(imageCapture) },
+                        containerColor = if (captureEnabled) MaterialTheme.colorScheme.primary else Color.Gray,
+                    ) {
+                        if (uiState.isProcessing) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)
+                        } else {
+                            Icon(Icons.Default.PhotoCamera, "Capturar")
+                        }
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    BadgedBox(badge = { if (uiState.capturedProofs.isNotEmpty()) Badge { Text("${uiState.capturedProofs.size}") } }) {
+                        IconButton(onClick = onReviewClick) { Icon(Icons.Default.PhotoLibrary, "Revisão") }
+                    }
+                }
+            }
+        ) { paddingValues ->
+            // A pré-visualização fica no conteúdo do Scaffold (por baixo das barras): o Surface do
+            // Scaffold intercetava os toques e o foco e o zoom nunca chegavam à PreviewView.
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (cameraPermissionGranted) {
+                    CameraPreview(
+                        context = context,
+                        imageCapture = imageCapture,
+                        cameraSelector = uiState.cameraSelector,
+                        camera = camera,
+                        onCameraBound = { newCamera -> camera = newCamera },
+                        onTapToFocus = { coordinates ->
+                            tapCoordinates = coordinates
+                            showFocusIndicator = true
+                        }
+                    )
+                }
+
+                FocusIndicator(
+                    position = tapCoordinates,
+                    isVisible = showFocusIndicator,
+                    onAnimationFinished = { showFocusIndicator = false }
+                )
+
+                AnimatedVisibility(
+                    visible = showThumbnail,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize().padding(paddingValues)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                         Box(modifier = Modifier.size(120.dp).border(2.dp, Color.White, CircleShape)) {
+                            uiState.currentProofBeingProcessed?.let { proof ->
+                                AsyncImage(model = proof.filePath, contentDescription = "Thumbnail", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReviewScreen(viewModel: CameraViewModel, onSendReport: () -> Unit, onBack: () -> Unit) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Revisão: ${uiState.licensePlate}") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Voltar") } }
+            )
+        },
+        bottomBar = {
+            BottomAppBar(containerColor = MaterialTheme.colorScheme.surface) {
+                Button(onClick = onSendReport, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1ED760))) {
+                    Icon(Icons.Default.Send, contentDescription = "Enviar")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("ENVIAR RELATÓRIO", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    ) { paddingValues ->
+        if (uiState.capturedProofs.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
+                Text("Nenhuma foto capturada.", textAlign = TextAlign.Center)
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 120.dp),
+                modifier = Modifier.fillMaxSize().padding(paddingValues),
+                contentPadding = PaddingValues(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(uiState.capturedProofs) { proof ->
+                    Box(modifier = Modifier.aspectRatio(1f)) {
+                        AsyncImage(model = proof.filePath, contentDescription = "Prova Capturada", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
+                        IconButton(onClick = { viewModel.removeProof(proof) }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape)) {
+                            Icon(Icons.Default.Close, contentDescription = "Eliminar", tint = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FocusIndicator(position: Offset, isVisible: Boolean, onAnimationFinished: () -> Unit) {
+    val density = LocalDensity.current
+    val sizeDp = 80.dp
+    
+    AnimatedVisibility(
+        visible = isVisible,
+        enter = fadeIn(animationSpec = tween(200)),
+        exit = fadeOut(animationSpec = tween(500)),
+        modifier = Modifier.offset {
+            with(density) {
+                IntOffset(
+                    (position.x - sizeDp.toPx() / 2).toInt(),
+                    (position.y - sizeDp.toPx() / 2).toInt()
+                )
+            }
+        }
+    ) {
+        Box(modifier = Modifier.size(sizeDp).border(2.dp, Color.White, CircleShape))
+    }
+    LaunchedEffect(isVisible) {
+        if (isVisible) {
+            delay(700L)
+            onAnimationFinished()
+        }
+    }
+}
+
+@Composable
+fun CameraPreview(
+    context: Context,
+    imageCapture: ImageCapture,
+    cameraSelector: CameraSelector,
+    camera: Camera?,
+    onCameraBound: (Camera?) -> Unit,
+    onTapToFocus: (Offset) -> Unit
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
+    val previewView = remember { PreviewView(context) }
+
+    LaunchedEffect(camera, previewView) {
+        if (camera == null) return@LaunchedEffect
+
+        val scaleGestureDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val currentZoomRatio = camera.cameraInfo.zoomState.value?.zoomRatio ?: 1f
+                val delta = detector.scaleFactor
+                camera.cameraControl.setZoomRatio((currentZoomRatio * delta).coerceIn(camera.cameraInfo.zoomState.value?.minZoomRatio ?: 1f, camera.cameraInfo.zoomState.value?.maxZoomRatio ?: 1f))
+                return true
+            }
+        })
+
+        val tapGestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                onTapToFocus(Offset(e.x, e.y))
+                val meteringPointFactory = previewView.meteringPointFactory
+                val meteringPoint = meteringPointFactory.createPoint(e.x, e.y)
+                val action = FocusMeteringAction.Builder(meteringPoint, FocusMeteringAction.FLAG_AF).build()
+                camera.cameraControl.startFocusAndMetering(action)
+                return true
+            }
+        })
+
+        // ScaleGestureDetector.onTouchEvent devolve sempre true: os dois detetores recebem todos os eventos.
+        previewView.setOnTouchListener { view, event ->
+            scaleGestureDetector.onTouchEvent(event)
+            if (!scaleGestureDetector.isInProgress) tapGestureDetector.onTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP) view.performClick()
+            true
+        }
+    }
+    
+    LaunchedEffect(cameraSelector) {
+        cameraProviderFuture.addListener({
+            val cameraProvider = cameraProviderFuture.get()
+            val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+            try {
+                cameraProvider.unbindAll()
+                val boundCamera = cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelector, preview, imageCapture)
+                onCameraBound(boundCamera)
+            } catch (exc: Exception) {
+                Log.e("CameraPreview", "Falha ao ligar a câmara", exc)
+                onCameraBound(null)
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+}

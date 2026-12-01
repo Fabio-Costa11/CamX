@@ -1,4 +1,4 @@
-package com.example.camx.ui.theme
+package com.fjvc.camx.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
