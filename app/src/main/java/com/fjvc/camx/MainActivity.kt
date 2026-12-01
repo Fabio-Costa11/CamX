@@ -86,7 +86,7 @@ fun AppNavigation() {
     NavHost(navController = navController, startDestination = "home") {
         composable("home") { HomeScreen(onStartInspection = { licensePlate -> cameraViewModel.updateLicensePlate(licensePlate); navController.navigate("camera") }) }
         composable("camera") { CameraScreen(viewModel = cameraViewModel, onReviewClick = { navController.navigate("review") }, onBack = { cameraViewModel.clearSession(); navController.popBackStack() }) }
-        composable("review") { ReviewScreen(viewModel = cameraViewModel, onSendReport = { cameraViewModel.onShareButtonClick(); cameraViewModel.clearSession(); navController.popBackStack("home", inclusive = false) }, onBack = { navController.popBackStack() }) }
+        composable("review") { ReviewScreen(viewModel = cameraViewModel, onSendReport = { cameraViewModel.shareReportAndFinish(); navController.popBackStack("home", inclusive = false) }, onBack = { navController.popBackStack() }) }
     }
 }
 

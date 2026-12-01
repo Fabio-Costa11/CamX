@@ -2,6 +2,7 @@ package com.fjvc.camx
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.*
@@ -63,6 +64,10 @@ data class CameraUiState(
 
 // --- VIEW MODEL ---
 class CameraViewModel(application: Application) : AndroidViewModel(application) {
+
+    private companion object {
+        const val SHARE_DIR = "partilha"
+    }
 
     private val _uiState = MutableStateFlow(CameraUiState())
     val uiState = _uiState.asStateFlow()
@@ -247,32 +252,57 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun onShareButtonClick() {
+    /**
+     * Partilha o relatório e termina a vistoria.
+     *
+     * A app de destino só lê as imagens depois de a sessão ser limpa, por isso as fotos são movidas
+     * (renomeadas, sem cópia) para cache/partilha antes de limpar a sessão. Essa pasta é esvaziada na
+     * partilha seguinte.
+     */
+    fun shareReportAndFinish() {
         val context = getApplication<Application>().applicationContext
         val proofs = _uiState.value.capturedProofs
-        if (proofs.isEmpty()) { 
+        if (proofs.isEmpty()) {
             Toast.makeText(context, "Não há fotos para partilhar.", Toast.LENGTH_SHORT).show()
+            clearSession()
             return
         }
 
-        val imageUris = ArrayList(proofs.map { it.imageUri })
+        val authority = "${context.packageName}.provider"
+        val shareDir = File(context.cacheDir, SHARE_DIR)
+        shareDir.listFiles()?.forEach { it.delete() }
+        shareDir.mkdirs()
+        val imageUris = ArrayList<Uri>()
+        proofs.forEach { proof ->
+            val source = File(proof.filePath)
+            val shared = File(shareDir, source.name)
+            if (!source.renameTo(shared)) source.copyTo(shared, overwrite = true)
+            imageUris += FileProvider.getUriForFile(context, authority, shared)
+        }
+
         val shareTextBuilder = StringBuilder("RELATÓRIO DE VISTORIA - MATRÍCULA: ${_uiState.value.licensePlate}\n--------------------------------------------------\n\n")
         proofs.forEachIndexed { index, proof ->
-            val date = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(proof.timestamp))
-            shareTextBuilder.append("PROVA #${index + 1}\n  HASH SHA-256: ${proof.hash}\n  DATA/HORA: $date\n  GPS: ${proof.gps}\n  FONTE DO TEMPO: ${proof.timeSource}\n--------------------------------------------------\n\n")
+            val date = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.getDefault()).format(Date(proof.timestamp))
+            shareTextBuilder.append("PROVA #${index + 1}\n  FICHEIRO: ${File(proof.filePath).name}\n  SHA-256 DO FICHEIRO: ${proof.hash}\n  DATA/HORA: $date\n  GPS: ${proof.gps}\n  FONTE DO TEMPO: ${proof.timeSource}\n--------------------------------------------------\n\n")
         }
         val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = "image/jpeg"
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, imageUris)
             putExtra(Intent.EXTRA_TEXT, shareTextBuilder.toString().trim())
             putExtra(Intent.EXTRA_SUBJECT, "Vistoria CamX - Matrícula: ${_uiState.value.licensePlate}")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // O ClipData leva a permissão de leitura de todas as imagens através do seletor.
+            clipData = ClipData.newRawUri("Provas", imageUris.first()).apply {
+                imageUris.drop(1).forEach { addItem(ClipData.Item(it)) }
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        val chooser = Intent.createChooser(shareIntent, "Partilhar relatório").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
-            context.startActivity(shareIntent)
+            context.startActivity(chooser)
         } catch (e: Exception) {
-            Log.e("CameraViewModel", "Falha ao iniciar a atividade de partilha múltipla", e)
+            Log.e("CameraViewModel", "Falha ao iniciar a partilha", e)
         }
+        clearSession()
     }
 
     // --- FUNÇÕES PRIVADAS AUXILIARES ---
@@ -303,10 +333,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                         val date = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.getDefault()).format(Date(time.timestamp))
                         val watermarkText = "Matrícula: ${_uiState.value.licensePlate}\nGPS: $gpsString | $date\nFonte do Tempo: ${time.source}"
                         addWatermark(photoFile, watermarkText)
-                        val imageBytes = photoFile.readBytes()
-                        val hash = generateProofHash(imageBytes, gpsString, time.timestamp, time.source)
-                        val watermarkTextWithHash = "HASH: ${hash.take(12)}...\n$watermarkText"
-                        addWatermark(photoFile, watermarkTextWithHash)
+                        // SHA-256 do JPEG final (já com a marca de água): pode ser confirmado sobre o ficheiro partilhado.
+                        val hash = sha256Hex(photoFile)
                         val authority = "${context.packageName}.provider"
                         val imageUri = FileProvider.getUriForFile(context, authority, photoFile)
                         val result = ProofResult(hash, imageUri, time.timestamp, gpsString, time.source, photoFile.absolutePath)
@@ -325,10 +353,17 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         })
     }
 
-    private fun generateProofHash(imageBytes: ByteArray, gpsData: String, timestamp: Long, timeSource: String): String {
-        val dataToHash = imageBytes + gpsData.toByteArray() + timestamp.toString().toByteArray() + timeSource.toByteArray()
+    private fun sha256Hex(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        return digest.digest(dataToHash).joinToString("") { "%02x".format(it) }
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun handleCaptureError(message: String) {
