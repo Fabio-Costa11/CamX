@@ -28,12 +28,25 @@ data class SessionData(val licensePlate: String, val proofs: List<SerializablePr
 class SessionManager(private val context: Context) {
     companion object {
         private val SESSION_KEY = stringPreferencesKey("current_session")
+
+        fun encode(sessionData: SessionData): String = Json.encodeToString(sessionData)
+
+        fun decode(jsonString: String?): SessionData? {
+            return if (jsonString != null && jsonString.isNotEmpty()) {
+                try {
+                    Json.decodeFromString<SessionData>(jsonString)
+                } catch (e: Exception) {
+                    null // Retorna nulo se houver um erro de deserialização
+                }
+            } else {
+                null
+            }
+        }
     }
 
     suspend fun saveSession(sessionData: SessionData) {
         context.dataStore.edit { preferences ->
-            val jsonString = Json.encodeToString(sessionData)
-            preferences[SESSION_KEY] = jsonString
+            preferences[SESSION_KEY] = encode(sessionData)
         }
     }
 
@@ -41,16 +54,7 @@ class SessionManager(private val context: Context) {
         val jsonString = context.dataStore.data.map { preferences ->
             preferences[SESSION_KEY]
         }.first()
-
-        return if (jsonString != null && jsonString.isNotEmpty()) {
-            try {
-                Json.decodeFromString<SessionData>(jsonString)
-            } catch (e: Exception) {
-                null // Retorna nulo se houver um erro de deserialização
-            }
-        } else {
-            null
-        }
+        return decode(jsonString)
     }
 
     suspend fun clearSession() {

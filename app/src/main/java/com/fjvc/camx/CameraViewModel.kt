@@ -31,8 +31,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.security.MessageDigest
-import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.Executor
 
@@ -74,6 +72,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     private val fusedLocationClient: FusedLocationProviderClient = LocationServices.getFusedLocationProviderClient(application)
     private val sessionManager = SessionManager(application)
+    private val timeManager = TimeManager(ApacheNtpClient())
 
     init {
         loadSession()
@@ -242,7 +241,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _uiState.update { it.copy(isProcessing = true, currentProofBeingProcessed = null, gpsStatus = GpsStatus.SEARCHING, gpsCoordinates = "🟡 A procurar GPS...") }
             
-            val certifiedTime = TimeManager.getCertifiedTime()
+            val certifiedTime = timeManager.getCertifiedTime()
             
             getLocation { lat, long ->
                 val gpsString = "$lat, $long"
@@ -282,7 +281,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
         val shareTextBuilder = StringBuilder("RELATÓRIO DE VISTORIA - MATRÍCULA: ${_uiState.value.licensePlate}\n--------------------------------------------------\n\n")
         proofs.forEachIndexed { index, proof ->
-            val date = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.getDefault()).format(Date(proof.timestamp))
+            val date = WatermarkText.formatDate(proof.timestamp)
             shareTextBuilder.append("PROVA #${index + 1}\n  FICHEIRO: ${File(proof.filePath).name}\n  SHA-256 DO FICHEIRO: ${proof.hash}\n  DATA/HORA: $date\n  GPS: ${proof.gps}\n  FONTE DO TEMPO: ${proof.timeSource}\n--------------------------------------------------\n\n")
         }
         val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
@@ -329,9 +328,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                 viewModelScope.launch(Dispatchers.IO) {
                     try {
-                        val gpsString = "$lat,$long"
-                        val date = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.getDefault()).format(Date(time.timestamp))
-                        val watermarkText = "Matrícula: ${_uiState.value.licensePlate}\nGPS: $gpsString | $date\nFonte do Tempo: ${time.source}"
+                        val gpsString = WatermarkText.formatGps(lat, long)
+                        val watermarkText = WatermarkText.build(_uiState.value.licensePlate, gpsString, time.timestamp, time.source)
                         addWatermark(photoFile, watermarkText)
                         // SHA-256 do JPEG final (já com a marca de água): pode ser confirmado sobre o ficheiro partilhado.
                         val hash = sha256Hex(photoFile)
@@ -351,19 +349,6 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 handleCaptureError("Erro ao tirar foto: ${exc.message}")
             }
         })
-    }
-
-    private fun sha256Hex(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun handleCaptureError(message: String) {
