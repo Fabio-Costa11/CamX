@@ -8,9 +8,9 @@ O objetivo é dar a cada foto um registo de **quando** e **onde** foi tirada, di
 
 ## Capturas
 
-| Câmara | Revisão | Foto final |
-|:---:|:---:|:---:|
-| <img src="docs/screenshots/camera.png" width="250" alt="Pré-visualização da câmara com matrícula, estado do GPS, flash, troca de câmara, captura e revisão"> | <img src="docs/screenshots/revisao.png" width="250" alt="Ecrã de revisão com três provas em grelha"> | <img src="docs/screenshots/foto-final.png" width="250" alt="Foto final com a marca de água"> |
+| Início | Câmara | Revisão | Foto final |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/inicio.png" width="200" alt="Ecrã inicial com a vistoria guardada AA-00-AA, três provas, o botão Continuar vistoria e a opção de iniciar outra"> | <img src="docs/screenshots/camera.png" width="200" alt="Pré-visualização da câmara com matrícula, estado do GPS, flash, troca de câmara, captura e revisão"> | <img src="docs/screenshots/revisao.png" width="200" alt="Ecrã de revisão com três provas em grelha"> | <img src="docs/screenshots/foto-final.png" width="200" alt="Foto final com a marca de água"> |
 
 As capturas foram tiradas num Samsung Galaxy A35 com a matrícula de teste `AA-00-AA`. A barra de estado foi cortada. Na foto final, as coordenadas GPS foram tapadas com uma barra preta por privacidade, e a imagem foi reduzida para 1080×1440. A hora, a matrícula e a fonte do tempo estão como a app os gera.
 
