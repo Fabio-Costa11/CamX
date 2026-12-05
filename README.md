@@ -48,7 +48,7 @@ As capturas foram tiradas num Samsung Galaxy A35 com a matrícula de teste `AA-0
 - **Navigation Compose**, com três ecrãs: início, câmara e revisão
 - **Apache Commons Net**, para o cliente NTP
 - **Coil**, para as miniaturas
-- **JUnit 4**, para os testes JVM, e **GitHub Actions**, para os correr em cada push e pull request
+- **JUnit 4** e **Compose UI Test**, para os testes, e **GitHub Actions**, para os correr em cada push e pull request
 - Build: Gradle 9.7.1, Android Gradle Plugin 9.4.0, `compileSdk`/`targetSdk` 36, `minSdk` 26
 
 ## Arquitetura
@@ -90,6 +90,7 @@ cd CamX
 ./gradlew assembleDebug          # Windows: gradlew.bat assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest      # testes JVM, sem telemóvel
+./gradlew connectedDebugAndroidTest   # testes de UI, com telemóvel ou emulador ligado
 ```
 
 Também se pode abrir a pasta no Android Studio e usar **Run**. Ao entrar na câmara pela primeira vez, a app pede acesso à câmara e à localização.
@@ -98,7 +99,9 @@ Também se pode abrir a pasta no Android Studio e usar **Run**. Ao entrar na câ
 
 ### Testes automáticos
 
-24 testes JVM, em `app/src/test/`. O GitHub Actions corre-os com o JDK 17 em cada push e pull request para `master` (`.github/workflows/android.yml`).
+24 testes JVM, em `app/src/test/`, e 10 testes de UI em Compose, em `app/src/androidTest/`. Em cada push e pull request para `master`, o GitHub Actions corre os testes JVM com o JDK 17 e compila os testes de UI (`.github/workflows/android.yml`). Os testes de UI precisam de um aparelho e correm-se à mão com `connectedDebugAndroidTest`; passaram num emulador Pixel 8 com Android 15.
+
+**Testes JVM**
 
 | Classe | Testes | O que verifica |
 |---|:---:|---|
@@ -108,7 +111,13 @@ Também se pode abrir a pasta no Android Studio e usar **Run**. Ao entrar na câ
 | `SessionSerializationTest` | 4 | Sessão em JSON, ida e volta; JSON vazio, em falta ou corrompido |
 | `InspectionStartTest` | 6 | Decisão do ecrã inicial: continuar, começar ou pedir confirmação; comparação de matrículas |
 
-Não há testes instrumentados: a câmara, o GPS e a partilha dependem do aparelho e foram verificados à mão (ver abaixo).
+**Testes de UI**
+
+| Classe | Testes | O que verifica |
+|---|:---:|---|
+| `HomeScreenTest` | 10 | Ecrã inicial: cartão da vistoria guardada e "Continuar"; botão inativo até a sessão ser lida; matrícula nova em maiúsculas; a mesma matrícula escrita de outra forma continua a vistoria; outra matrícula com provas pede confirmação (cancelar mantém, confirmar começa); sem provas começa logo; descartar pede confirmação, com e sem provas |
+
+A câmara, o GPS e a partilha dependem do aparelho e foram verificados à mão (ver abaixo).
 
 ### Testes manuais
 

@@ -1,0 +1,165 @@
+package com.fjvc.camx
+
+import androidx.annotation.StringRes
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.fjvc.camx.ui.theme.CamXTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Ecrã inicial isolado: vistoria guardada, nova matrícula e as duas confirmações. */
+@RunWith(AndroidJUnit4::class)
+class HomeScreenTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private fun str(@StringRes id: Int, vararg args: Any) = context.getString(id, *args)
+
+    private var continued = 0
+    private var discarded = 0
+    private val started = mutableListOf<String>()
+
+    private fun showHome(savedPlate: String = "", savedProofCount: Int = 0, sessionLoaded: Boolean = true) {
+        compose.setContent {
+            CamXTheme {
+                HomeScreen(
+                    sessionLoaded = sessionLoaded,
+                    savedPlate = savedPlate,
+                    savedProofCount = savedProofCount,
+                    onContinue = { continued++ },
+                    onStartNew = { started += it },
+                    onDiscard = { discarded++ },
+                )
+            }
+        }
+    }
+
+    private fun typePlate(text: String) = compose.onNode(hasSetTextAction()).performTextInput(text)
+    private fun startButton() = compose.onNodeWithText(str(R.string.home_start))
+
+    @Test
+    fun noSavedSession_showsOnlyNewInspection() {
+        showHome()
+
+        compose.onNodeWithText(str(R.string.home_saved_title)).assertDoesNotExist()
+        startButton().assertIsNotEnabled()
+    }
+
+    @Test
+    fun sessionNotLoadedYet_keepsStartDisabled() {
+        showHome(sessionLoaded = false)
+
+        typePlate("AA-00-AA")
+
+        startButton().assertIsNotEnabled()
+    }
+
+    @Test
+    fun newPlateWithoutSavedSession_startsInUppercase() {
+        showHome()
+
+        typePlate("bb-11-bb")
+        startButton().assertIsEnabled().performClick()
+
+        assertEquals(listOf("BB-11-BB"), started)
+        assertEquals(0, continued)
+    }
+
+    @Test
+    fun savedSession_showsCardAndContinues() {
+        showHome(savedPlate = "AA-00-AA", savedProofCount = 3)
+
+        compose.onNodeWithText("AA-00-AA · 3 provas").assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.home_continue, "AA-00-AA")).performClick()
+
+        assertEquals(1, continued)
+        assertTrue(started.isEmpty())
+    }
+
+    @Test
+    fun samePlateWrittenDifferently_continuesSavedSession() {
+        showHome(savedPlate = "AA-00-AA", savedProofCount = 3)
+
+        typePlate("aa 00aa")
+        startButton().performClick()
+
+        assertEquals(1, continued)
+        assertTrue(started.isEmpty())
+        compose.onNodeWithText(str(R.string.replace_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun otherPlateWithProofs_cancelKeepsSavedSession() {
+        showHome(savedPlate = "AA-00-AA", savedProofCount = 3)
+
+        typePlate("BB-11-BB")
+        startButton().performClick()
+        compose.onNodeWithText(str(R.string.replace_title)).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.cancel)).performClick()
+
+        compose.onNodeWithText(str(R.string.replace_title)).assertDoesNotExist()
+        assertTrue(started.isEmpty())
+        assertEquals(0, discarded)
+    }
+
+    @Test
+    fun otherPlateWithProofs_confirmStartsNewInspection() {
+        showHome(savedPlate = "AA-00-AA", savedProofCount = 3)
+
+        typePlate("BB-11-BB")
+        startButton().performClick()
+        compose.onNodeWithText(str(R.string.replace_confirm, "BB-11-BB")).performClick()
+
+        assertEquals(listOf("BB-11-BB"), started)
+        assertEquals(0, continued)
+    }
+
+    @Test
+    fun otherPlateWithoutProofs_startsWithoutAsking() {
+        showHome(savedPlate = "AA-00-AA", savedProofCount = 0)
+
+        typePlate("BB-11-BB")
+        startButton().performClick()
+
+        compose.onNodeWithText(str(R.string.replace_title)).assertDoesNotExist()
+        assertEquals(listOf("BB-11-BB"), started)
+    }
+
+    @Test
+    fun discard_asksBeforeDeletingProofs() {
+        showHome(savedPlate = "AA-00-AA", savedProofCount = 1)
+
+        compose.onNodeWithText(str(R.string.home_discard)).performClick()
+        compose.onNodeWithText(str(R.string.discard_title, "AA-00-AA")).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.discard_text, "1 prova")).assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.cancel)).performClick()
+        assertEquals(0, discarded)
+
+        compose.onNodeWithText(str(R.string.home_discard)).performClick()
+        compose.onNodeWithText(str(R.string.discard_confirm)).performClick()
+        assertEquals(1, discarded)
+    }
+
+    @Test
+    fun discardWithoutProofs_saysThereAreNoProofs() {
+        showHome(savedPlate = "AA-00-AA", savedProofCount = 0)
+
+        compose.onNodeWithText("AA-00-AA · ${str(R.string.proof_count_zero)}").assertIsDisplayed()
+        compose.onNodeWithText(str(R.string.home_discard)).performClick()
+
+        compose.onNodeWithText(str(R.string.discard_text_empty)).assertIsDisplayed()
+    }
+}

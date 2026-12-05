@@ -31,6 +31,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,7 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -254,7 +256,7 @@ fun CameraScreen(viewModel: CameraViewModel, onReviewClick: () -> Unit, onBack: 
                             Text(uiState.gpsCoordinates, fontSize = 12.sp)
                         }
                     },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, stringResource(R.string.cd_back)) } },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back)) } },
                     actions = {
                         IconButton(onClick = { viewModel.onFlashModeClick() }) {
                             val flashIcon = when (uiState.flashMode) {
@@ -343,13 +345,13 @@ fun ReviewScreen(viewModel: CameraViewModel, onSendReport: () -> Unit, onBack: (
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.review_title, uiState.licensePlate)) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, stringResource(R.string.cd_back)) } }
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back)) } }
             )
         },
         bottomBar = {
             BottomAppBar(containerColor = MaterialTheme.colorScheme.surface) {
                 Button(onClick = onSendReport, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1ED760))) {
-                    Icon(Icons.Default.Send, contentDescription = stringResource(R.string.cd_send))
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.cd_send))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(stringResource(R.string.review_send), color = Color.Black, fontWeight = FontWeight.Bold)
                 }
