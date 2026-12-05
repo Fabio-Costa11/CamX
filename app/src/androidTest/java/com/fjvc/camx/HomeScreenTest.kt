@@ -7,7 +7,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -50,6 +53,10 @@ class HomeScreenTest {
     private fun typePlate(text: String) = compose.onNode(hasSetTextAction()).performTextInput(text)
     private fun startButton() = compose.onNodeWithText(str(R.string.home_start))
 
+    // Clique pela semântica (como um serviço de acessibilidade). Num telemóvel, o teclado no ecrã anima
+    // e desloca o layout a meio de um toque simulado, e o clique por coordenadas perdia-se às vezes.
+    private fun SemanticsNodeInteraction.click() = performSemanticsAction(SemanticsActions.OnClick)
+
     @Test
     fun noSavedSession_showsOnlyNewInspection() {
         showHome()
@@ -72,10 +79,21 @@ class HomeScreenTest {
         showHome()
 
         typePlate("bb-11-bb")
-        startButton().assertIsEnabled().performClick()
+        startButton().assertIsEnabled().click()
 
         assertEquals(listOf("BB-11-BB"), started)
         assertEquals(0, continued)
+    }
+
+    @Test
+    fun keyboardGoAction_startsLikeTheButton() {
+        showHome(savedPlate = "AA-00-AA", savedProofCount = 3)
+
+        typePlate("BB-11-BB")
+        compose.onNode(hasSetTextAction()).performImeAction()
+
+        compose.onNodeWithText(str(R.string.replace_title)).assertIsDisplayed()
+        assertTrue(started.isEmpty())
     }
 
     @Test
@@ -83,7 +101,7 @@ class HomeScreenTest {
         showHome(savedPlate = "AA-00-AA", savedProofCount = 3)
 
         compose.onNodeWithText("AA-00-AA · 3 provas").assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.home_continue, "AA-00-AA")).performClick()
+        compose.onNodeWithText(str(R.string.home_continue, "AA-00-AA")).click()
 
         assertEquals(1, continued)
         assertTrue(started.isEmpty())
@@ -94,7 +112,7 @@ class HomeScreenTest {
         showHome(savedPlate = "AA-00-AA", savedProofCount = 3)
 
         typePlate("aa 00aa")
-        startButton().performClick()
+        startButton().click()
 
         assertEquals(1, continued)
         assertTrue(started.isEmpty())
@@ -106,9 +124,9 @@ class HomeScreenTest {
         showHome(savedPlate = "AA-00-AA", savedProofCount = 3)
 
         typePlate("BB-11-BB")
-        startButton().performClick()
+        startButton().click()
         compose.onNodeWithText(str(R.string.replace_title)).assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.cancel)).performClick()
+        compose.onNodeWithText(str(R.string.cancel)).click()
 
         compose.onNodeWithText(str(R.string.replace_title)).assertDoesNotExist()
         assertTrue(started.isEmpty())
@@ -120,8 +138,8 @@ class HomeScreenTest {
         showHome(savedPlate = "AA-00-AA", savedProofCount = 3)
 
         typePlate("BB-11-BB")
-        startButton().performClick()
-        compose.onNodeWithText(str(R.string.replace_confirm, "BB-11-BB")).performClick()
+        startButton().click()
+        compose.onNodeWithText(str(R.string.replace_confirm, "BB-11-BB")).click()
 
         assertEquals(listOf("BB-11-BB"), started)
         assertEquals(0, continued)
@@ -132,7 +150,7 @@ class HomeScreenTest {
         showHome(savedPlate = "AA-00-AA", savedProofCount = 0)
 
         typePlate("BB-11-BB")
-        startButton().performClick()
+        startButton().click()
 
         compose.onNodeWithText(str(R.string.replace_title)).assertDoesNotExist()
         assertEquals(listOf("BB-11-BB"), started)
@@ -142,14 +160,14 @@ class HomeScreenTest {
     fun discard_asksBeforeDeletingProofs() {
         showHome(savedPlate = "AA-00-AA", savedProofCount = 1)
 
-        compose.onNodeWithText(str(R.string.home_discard)).performClick()
+        compose.onNodeWithText(str(R.string.home_discard)).click()
         compose.onNodeWithText(str(R.string.discard_title, "AA-00-AA")).assertIsDisplayed()
         compose.onNodeWithText(str(R.string.discard_text, "1 prova")).assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.cancel)).performClick()
+        compose.onNodeWithText(str(R.string.cancel)).click()
         assertEquals(0, discarded)
 
-        compose.onNodeWithText(str(R.string.home_discard)).performClick()
-        compose.onNodeWithText(str(R.string.discard_confirm)).performClick()
+        compose.onNodeWithText(str(R.string.home_discard)).click()
+        compose.onNodeWithText(str(R.string.discard_confirm)).click()
         assertEquals(1, discarded)
     }
 
@@ -158,7 +176,7 @@ class HomeScreenTest {
         showHome(savedPlate = "AA-00-AA", savedProofCount = 0)
 
         compose.onNodeWithText("AA-00-AA · ${str(R.string.proof_count_zero)}").assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.home_discard)).performClick()
+        compose.onNodeWithText(str(R.string.home_discard)).click()
 
         compose.onNodeWithText(str(R.string.discard_text_empty)).assertIsDisplayed()
     }

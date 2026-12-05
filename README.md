@@ -19,6 +19,7 @@ As capturas foram tiradas num Samsung Galaxy A35 com a matrícula de teste `AA-0
 - **Vistoria por matrícula:** a matrícula é introduzida no ecrã inicial e fica associada a todas as provas da vistoria.
   - Se houver uma vistoria guardada, o ecrã inicial mostra-a ("Continuar vistoria AA-00-AA", com o número de provas) e permite descartá-la, com confirmação.
   - Uma matrícula diferente da guardada só começa depois de confirmar que as provas anteriores são apagadas. As provas nunca passam para outra matrícula, porque a matrícula está gravada em cada foto.
+  - A tecla de ação do teclado ("Ir") também inicia a vistoria: com o cartão à vista, o teclado tapa o botão.
 - **Câmara (CameraX):**
   - pré-visualização em ecrã inteiro;
   - foco por toque, com indicador no ponto tocado;
@@ -99,7 +100,7 @@ Também se pode abrir a pasta no Android Studio e usar **Run**. Ao entrar na câ
 
 ### Testes automáticos
 
-24 testes JVM, em `app/src/test/`, e 10 testes de UI em Compose, em `app/src/androidTest/`. Em cada push e pull request para `master`, o GitHub Actions corre os testes JVM com o JDK 17 e compila os testes de UI (`.github/workflows/android.yml`). Os testes de UI precisam de um aparelho e correm-se à mão com `connectedDebugAndroidTest`; passaram num emulador Pixel 8 com Android 15.
+24 testes JVM, em `app/src/test/`, e 11 testes de UI em Compose, em `app/src/androidTest/`. Em cada push e pull request para `master`, o GitHub Actions corre os testes JVM com o JDK 17 e compila os testes de UI (`.github/workflows/android.yml`). Os testes de UI precisam de um aparelho e correm-se à mão com `connectedDebugAndroidTest`; passaram no Galaxy A35 (Android 17) e num emulador Pixel 8 (Android 15).
 
 **Testes JVM**
 
@@ -115,7 +116,7 @@ Também se pode abrir a pasta no Android Studio e usar **Run**. Ao entrar na câ
 
 | Classe | Testes | O que verifica |
 |---|:---:|---|
-| `HomeScreenTest` | 10 | Ecrã inicial: cartão da vistoria guardada e "Continuar"; botão inativo até a sessão ser lida; matrícula nova em maiúsculas; a mesma matrícula escrita de outra forma continua a vistoria; outra matrícula com provas pede confirmação (cancelar mantém, confirmar começa); sem provas começa logo; descartar pede confirmação, com e sem provas |
+| `HomeScreenTest` | 11 | Ecrã inicial: cartão da vistoria guardada e "Continuar"; botão inativo até a sessão ser lida; matrícula nova em maiúsculas; a tecla de ação do teclado faz o mesmo que o botão; a mesma matrícula escrita de outra forma continua a vistoria; outra matrícula com provas pede confirmação (cancelar mantém, confirmar começa); sem provas começa logo; descartar pede confirmação, com e sem provas |
 
 A câmara, o GPS e a partilha dependem do aparelho e foram verificados à mão (ver abaixo).
 

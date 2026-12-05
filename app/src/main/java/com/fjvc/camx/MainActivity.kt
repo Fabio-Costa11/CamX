@@ -49,6 +49,11 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalDensity
@@ -129,6 +134,7 @@ fun HomeScreen(
     var licensePlate by remember { mutableStateOf("") }
     var confirmReplace by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
     val hasSaved = savedPlate.isNotBlank()
     val savedProofsText = proofCountText(savedProofCount)
     Column(
@@ -159,17 +165,28 @@ fun HomeScreen(
             Text(stringResource(R.string.home_or_new), style = MaterialTheme.typography.labelLarge)
             Spacer(modifier = Modifier.height(8.dp))
         }
-        OutlinedTextField(value = licensePlate, onValueChange = { licensePlate = it.uppercase() }, label = { Text(stringResource(R.string.home_plate_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        val canStart = sessionLoaded && licensePlate.isNotBlank()
+        val start: () -> Unit = {
+            when (decideStart(licensePlate, savedPlate, savedProofCount)) {
+                StartAction.CONTINUE_SAVED -> onContinue()
+                StartAction.CONFIRM_REPLACE -> confirmReplace = true
+                StartAction.START_NEW -> onStartNew(licensePlate.trim())
+            }
+        }
+        // Com o cartão da vistoria guardada, o teclado tapa o botão: a tecla de ação do teclado inicia também.
+        OutlinedTextField(
+            value = licensePlate,
+            onValueChange = { licensePlate = it.uppercase() },
+            label = { Text(stringResource(R.string.home_plate_label)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { if (canStart) { keyboard?.hide(); start() } }),
+            modifier = Modifier.fillMaxWidth()
+        )
         Spacer(modifier = Modifier.height(16.dp))
         Button(
-            onClick = {
-                when (decideStart(licensePlate, savedPlate, savedProofCount)) {
-                    StartAction.CONTINUE_SAVED -> onContinue()
-                    StartAction.CONFIRM_REPLACE -> confirmReplace = true
-                    StartAction.START_NEW -> onStartNew(licensePlate.trim())
-                }
-            },
-            enabled = sessionLoaded && licensePlate.isNotBlank(),
+            onClick = start,
+            enabled = canStart,
             modifier = Modifier.fillMaxWidth().height(50.dp)
         ) {
             Text(stringResource(R.string.home_start), fontSize = 16.sp)
