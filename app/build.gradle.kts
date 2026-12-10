@@ -47,7 +47,7 @@ android {
 dependencies {
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation(libs.play.services.location)
-    implementation("commons-net:commons-net:3.11.1")
+    implementation(libs.commons.net)
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
@@ -60,7 +60,7 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.0") 
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
