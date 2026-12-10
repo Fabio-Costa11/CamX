@@ -27,7 +27,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -70,6 +70,8 @@ import androidx.navigation.compose.rememberNavController
 import coil.compose.AsyncImage
 import com.fjvc.camx.ui.theme.CamXTheme
 import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,14 +103,27 @@ fun AppNavigation() {
                 sessionLoaded = uiState.sessionLoaded,
                 savedPlate = uiState.licensePlate,
                 savedProofCount = uiState.capturedProofs.size,
+                missingProofs = uiState.missingProofs,
                 onContinue = { navController.navigate("camera") },
                 onStartNew = { licensePlate -> cameraViewModel.startNewInspection(licensePlate); navController.navigate("camera") },
-                onDiscard = { cameraViewModel.clearSession() },
+                onDiscard = { cameraViewModel.finishInspection() },
             )
         }
         // Voltar da câmara mantém a vistoria: o ecrã inicial oferece continuá-la ou descartá-la.
         composable("camera") { CameraScreen(viewModel = cameraViewModel, onReviewClick = { navController.navigate("review") }, onBack = { navController.popBackStack() }) }
-        composable("review") { ReviewScreen(viewModel = cameraViewModel, onSendReport = { cameraViewModel.shareReportAndFinish(); navController.popBackStack("home", inclusive = false) }, onBack = { navController.popBackStack() }) }
+        // Enviar não termina a vistoria: o utilizador volta à revisão e termina-a quando o relatório chegou.
+        composable("review") {
+            val uiState by cameraViewModel.uiState.collectAsStateWithLifecycle()
+            ReviewScreen(
+                licensePlate = uiState.licensePlate,
+                proofs = uiState.capturedProofs,
+                lastSharedAt = uiState.lastSharedAt,
+                onShare = { cameraViewModel.shareReport() },
+                onDeleteProof = { cameraViewModel.removeProof(it) },
+                onFinish = { cameraViewModel.finishInspection(); navController.popBackStack("home", inclusive = false) },
+                onBack = { navController.popBackStack() },
+            )
+        }
     }
 }
 
@@ -127,6 +142,7 @@ fun HomeScreen(
     sessionLoaded: Boolean,
     savedPlate: String,
     savedProofCount: Int,
+    missingProofs: Int = 0,
     onContinue: () -> Unit,
     onStartNew: (String) -> Unit,
     onDiscard: () -> Unit,
@@ -152,6 +168,13 @@ fun HomeScreen(
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(stringResource(R.string.home_saved_title), style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.home_saved_summary, savedPlate, savedProofsText), style = MaterialTheme.typography.bodyMedium)
+                    if (missingProofs > 0) {
+                        Text(
+                            pluralStringResource(R.plurals.home_missing_proofs, missingProofs, missingProofs),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                     Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().height(50.dp)) {
                         Text(stringResource(R.string.home_continue, savedPlate), fontSize = 16.sp)
@@ -354,28 +377,62 @@ fun CameraScreen(viewModel: CameraViewModel, onReviewClick: () -> Unit, onBack: 
     }
 }
 
+/**
+ * Revisão das provas. Enviar abre a partilha e mantém a vistoria; "Terminar" apaga-a depois de
+ * confirmar. Eliminar uma prova também pede confirmação.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReviewScreen(viewModel: CameraViewModel, onSendReport: () -> Unit, onBack: () -> Unit) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+fun ReviewScreen(
+    licensePlate: String,
+    proofs: List<ProofResult>,
+    lastSharedAt: Long?,
+    onShare: () -> Unit,
+    onDeleteProof: (ProofResult) -> Unit,
+    onFinish: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var proofToDelete by remember { mutableStateOf<Pair<Int, ProofResult>?>(null) }
+    var confirmFinish by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.review_title, uiState.licensePlate)) },
+                title = { Text(stringResource(R.string.review_title, licensePlate)) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.cd_back)) } }
             )
         },
         bottomBar = {
-            BottomAppBar(containerColor = MaterialTheme.colorScheme.surface) {
-                Button(onClick = onSendReport, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1ED760))) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.cd_send))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.review_send), color = Color.Black, fontWeight = FontWeight.Bold)
+            Surface(tonalElevation = 3.dp) {
+                Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    if (lastSharedAt != null) {
+                        val time = remember(lastSharedAt) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(lastSharedAt)) }
+                        Text(
+                            stringResource(R.string.review_last_shared, time),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { confirmFinish = true }, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.review_finish))
+                        }
+                        Button(
+                            onClick = onShare,
+                            enabled = proofs.isNotEmpty(),
+                            modifier = Modifier.weight(2f),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1ED760), contentColor = Color.Black)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.cd_send))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.review_send), fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
     ) { paddingValues ->
-        if (uiState.capturedProofs.isEmpty()) {
+        if (proofs.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
                 Text(stringResource(R.string.review_empty), textAlign = TextAlign.Center)
             }
@@ -387,16 +444,49 @@ fun ReviewScreen(viewModel: CameraViewModel, onSendReport: () -> Unit, onBack: (
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(uiState.capturedProofs) { proof ->
+                itemsIndexed(proofs) { index, proof ->
                     Box(modifier = Modifier.aspectRatio(1f)) {
                         AsyncImage(model = proof.filePath, contentDescription = stringResource(R.string.cd_proof), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
-                        IconButton(onClick = { viewModel.removeProof(proof) }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape)) {
+                        IconButton(onClick = { proofToDelete = index to proof }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).background(Color.Black.copy(alpha = 0.5f), CircleShape)) {
                             Icon(Icons.Default.Close, contentDescription = stringResource(R.string.cd_delete), tint = Color.White)
                         }
                     }
                 }
             }
         }
+    }
+
+    proofToDelete?.let { (index, proof) ->
+        AlertDialog(
+            onDismissRequest = { proofToDelete = null },
+            title = { Text(stringResource(R.string.delete_proof_title, index + 1)) },
+            text = { Text(stringResource(R.string.delete_proof_text)) },
+            confirmButton = {
+                TextButton(onClick = { proofToDelete = null; onDeleteProof(proof) }) { Text(stringResource(R.string.delete_proof_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { proofToDelete = null }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
+    }
+    if (confirmFinish) {
+        val count = proofCountText(proofs.size)
+        val text = when {
+            proofs.isEmpty() -> stringResource(R.string.discard_text_empty)
+            lastSharedAt != null -> stringResource(R.string.finish_text_shared, count)
+            else -> stringResource(R.string.finish_text_not_shared, count)
+        }
+        AlertDialog(
+            onDismissRequest = { confirmFinish = false },
+            title = { Text(stringResource(R.string.finish_title, licensePlate)) },
+            text = { Text(text) },
+            confirmButton = {
+                TextButton(onClick = { confirmFinish = false; onFinish() }) { Text(stringResource(R.string.finish_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmFinish = false }) { Text(stringResource(R.string.cancel)) }
+            }
+        )
     }
 }
 

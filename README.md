@@ -35,9 +35,19 @@ As capturas foram tiradas num Samsung Galaxy A35 com a matrícula de teste `AA-0
   sha256sum forensic_proof_1796136267154.jpg                          # Linux/macOS
   Get-FileHash forensic_proof_1796136267154.jpg -Algorithm SHA256     # Windows PowerShell
   ```
-- **Revisão:** até 10 provas por vistoria, em grelha, com eliminação individual.
-- **Relatório:** a partilha abre o seletor do sistema e envia as imagens e um texto com, para cada prova, o nome do ficheiro, o SHA-256, a data/hora, o GPS e a fonte do tempo. Ao enviar, a vistoria termina e a app volta ao início. As imagens passam para `cache/partilha`, onde a app de destino as pode ler, e essa pasta é esvaziada na partilha seguinte.
+- **Revisão:** até 10 provas por vistoria, em grelha. Eliminar uma prova pede confirmação.
+- **Relatório:** a partilha abre o seletor do sistema e envia as imagens e um texto com, para cada prova, o nome do ficheiro, o SHA-256, a data/hora, o GPS e a fonte do tempo.
+  - Enviar não termina a vistoria. Cancelar a partilha, ou a app de destino falhar, não perde nada, e o relatório pode ser reenviado.
+  - Quando se escolhe a app de destino, a revisão mostra "Relatório partilhado às HH:mm". Juntar ou eliminar provas apaga esta indicação.
+  - A vistoria termina com **Terminar**, que pede confirmação e avisa se as provas atuais ainda não foram partilhadas.
+  - São enviadas cópias, em `cache/partilha`, que ficam 24 h para a app de destino as poder ler.
+  - Sem provas, o botão de envio fica desativado.
 - **Sessão persistente:** a vistoria em curso é guardada em DataStore. Ao reabrir a app, ou ao voltar da câmara, o ecrã inicial oferece continuá-la.
+  - As provas ficam em `files/provas`, uma pasta privada da app que o sistema não limpa.
+  - Ao arrancar, a app muda para lá as provas gravadas pela versão 1.0, que ficavam na cache.
+  - Se o ficheiro de uma prova tiver desaparecido, o ecrã inicial avisa quantas se perderam.
+  - As fotos de capturas interrompidas e as cópias enviadas há mais de 24 h são apagadas.
+  - As provas e a sessão ficam fora da cópia de segurança na nuvem.
 
 ## Tecnologias
 
@@ -59,19 +69,22 @@ MVVM com um único `ViewModel` partilhado pelos ecrãs:
 ```
 UI (Compose)                       ViewModel                        Dados / serviços
 ───────────────────────            ────────────────────────         ──────────────────────────────
-HomeScreen ─┐                      CameraViewModel                  SessionManager (DataStore + JSON)
-CameraScreen├─ collectAsState ───▶  StateFlow<CameraUiState>  ───▶  TimeManager (NTP / sistema)
-ReviewScreen┘  ◀── eventos ──────  (captura, GPS, hash,             FusedLocationProviderClient
-                                    marca de água, partilha)        CameraX ImageCapture
+HomeScreen ─┐                      CameraViewModel                  InspectionRepository (provas + sessão)
+CameraScreen├─ collectAsState ───▶  StateFlow<CameraUiState>  ───▶    └ SessionManager (DataStore + JSON)
+ReviewScreen┘  ◀── eventos ──────  (captura, GPS, hash,             TimeManager (NTP / sistema)
+                                    marca de água, partilha)        FusedLocationProviderClient
+                                                                    CameraX ImageCapture
 ```
 
 - `CameraViewModel` (`AndroidViewModel`) guarda o estado num `MutableStateFlow<CameraUiState>` e expõe-o só para leitura. Os ecrãs observam-no com `collectAsStateWithLifecycle()`.
-- A captura é feita numa coroutine. Primeiro obtém a hora (`timeManager.getCertifiedTime()`) e a localização. Depois tira a foto, desenha a marca de água, calcula o SHA-256 do ficheiro final e acrescenta a prova ao estado. Cada alteração grava a sessão.
+- A captura é feita numa coroutine. Primeiro obtém a hora (`timeManager.getCertifiedTime()`) e a localização. Depois tira a foto, desenha a marca de água, calcula o SHA-256 do ficheiro final e entrega a prova ao `InspectionRepository`.
+- O `InspectionRepository` é dono da vistoria: grava a sessão a cada alteração, guarda os ficheiros das provas e prepara as cópias para partilha. As operações correm uma de cada vez, pela ordem em que são pedidas. Uma prova cuja captura termina depois de a vistoria mudar de matrícula é descartada.
 - A lógica sem dependências do Android está em ficheiros próprios, para poder ser testada na JVM. O cliente NTP entra no `TimeManager` através da interface `NtpClient`, por isso os testes podem usar um cliente falso.
 - Ficheiros principais, em `app/src/main/java/com/fjvc/camx/`:
   - `MainActivity.kt`: navegação e ecrãs Compose;
   - `CameraViewModel.kt`: estado, captura, desenho da marca de água e partilha;
-  - `SessionManager.kt`: persistência da sessão e a sua serialização em JSON;
+  - `InspectionRepository.kt`: vistoria em curso, ficheiros das provas, migração, limpeza e cópias para partilha;
+  - `SessionManager.kt`: modelo da prova e da sessão, persistência e serialização em JSON;
   - `TimeManager.kt`: hora NTP com nova tentativa e recurso ao sistema;
   - `WatermarkText.kt`: texto da marca de água e formato da data/hora;
   - `FileHashing.kt`: SHA-256 de um ficheiro;
@@ -100,7 +113,7 @@ Também se pode abrir a pasta no Android Studio e usar **Run**. Ao entrar na câ
 
 ### Testes automáticos
 
-24 testes JVM, em `app/src/test/`, e 11 testes de UI em Compose, em `app/src/androidTest/`. Em cada push e pull request para `master`, o GitHub Actions corre os testes JVM com o JDK 17 e compila os testes de UI (`.github/workflows/android.yml`). Os testes de UI precisam de um aparelho e correm-se à mão com `connectedDebugAndroidTest`; passaram no Galaxy A35 (Android 17) e num emulador Pixel 8 (Android 15).
+42 testes JVM, em `app/src/test/`, e 19 testes de UI em Compose, em `app/src/androidTest/`. Em cada push e pull request para `master`, o GitHub Actions corre os testes JVM com o JDK 17 e compila os testes de UI (`.github/workflows/android.yml`). Os testes de UI precisam de um aparelho e correm-se à mão com `connectedDebugAndroidTest`. Os 19 passaram num emulador Pixel 8 (Android 15). Os 11 testes mais antigos do `HomeScreenTest` também passaram no Galaxy A35 (Android 17).
 
 **Testes JVM**
 
@@ -109,14 +122,16 @@ Também se pode abrir a pasta no Android Studio e usar **Run**. Ao entrar na câ
 | `TimeManagerTest` | 7 | NTP à primeira tentativa; falha seguida de sucesso; duas falhas (timeout, DNS, outra exceção), que caem para `🟠 Sistema`; um pedido bloqueado, cortado no limite total |
 | `FileHashingTest` | 3 | SHA-256 com os vetores do NIST: ficheiro vazio, "abc" e um milhão de "a" (lido em vários blocos) |
 | `WatermarkTextTest` | 4 | Texto da marca de água com e sem GPS; data no fuso pedido; coordenadas negativas |
-| `SessionSerializationTest` | 4 | Sessão em JSON, ida e volta; JSON vazio, em falta ou corrompido |
+| `SessionSerializationTest` | 7 | Sessão em JSON, ida e volta, com e sem a hora da partilha; sessão gravada pela versão 1.0; campos desconhecidos ignorados; JSON vazio, em falta ou corrompido |
+| `InspectionRepositoryTest` | 15 | Provas fora da cache; partilha cancelada, cache limpa e processo reiniciado sem perder provas; migração da versão 1.0; provas sem ficheiro contadas; limpeza de órfãs e de cópias antigas; cópias de partilha; nova vistoria, eliminar e terminar apagam os ficheiros certos; prova de outra matrícula descartada |
 | `InspectionStartTest` | 6 | Decisão do ecrã inicial: continuar, começar ou pedir confirmação; comparação de matrículas |
 
 **Testes de UI**
 
 | Classe | Testes | O que verifica |
 |---|:---:|---|
-| `HomeScreenTest` | 11 | Ecrã inicial: cartão da vistoria guardada e "Continuar"; botão inativo até a sessão ser lida; matrícula nova em maiúsculas; a tecla de ação do teclado faz o mesmo que o botão; a mesma matrícula escrita de outra forma continua a vistoria; outra matrícula com provas pede confirmação (cancelar mantém, confirmar começa); sem provas começa logo; descartar pede confirmação, com e sem provas |
+| `HomeScreenTest` | 13 | Ecrã inicial: cartão da vistoria guardada e "Continuar"; aviso de provas perdidas; botão inativo até a sessão ser lida; matrícula nova em maiúsculas; a tecla de ação do teclado faz o mesmo que o botão; a mesma matrícula escrita de outra forma continua a vistoria; outra matrícula com provas pede confirmação (cancelar mantém, confirmar começa); sem provas começa logo; descartar pede confirmação, com e sem provas |
+| `ReviewScreenTest` | 6 | Revisão: envio desativado sem provas; enviar não termina a vistoria; hora da partilha; terminar pede confirmação e avisa se as provas não foram partilhadas; eliminar pede confirmação (cancelar mantém, confirmar elimina a prova certa) |
 
 A câmara, o GPS e a partilha dependem do aparelho e foram verificados à mão (ver abaixo).
 
@@ -135,6 +150,17 @@ A app foi testada num Samsung Galaxy A35 com Android 17. Foram verificados:
 
 O logcat não mostrou falhas nem ANR.
 
+A gestão das provas (versão com as provas em `files/provas`) foi verificada num emulador Pixel 8 (Android 15). Foram verificados:
+- a atualização a partir da versão anterior, com a prova a mudar da cache para `files/provas` com o mesmo hash;
+- a partilha cancelada, que mantém a vistoria;
+- a escolha de uma app de destino, que regista a hora da partilha;
+- a cache limpa pelo sistema (`pm trim-caches`) seguida do fecho forçado da app;
+- a limpeza de fotos órfãs e de cópias antigas;
+- eliminar e terminar, ambos com confirmação;
+- o aviso de prova perdida.
+
+Falta repetir estes pontos no A35.
+
 ## Limitações
 
 - **O hash prova a integridade do ficheiro, mas não é uma assinatura legal.** Mostra que a imagem não mudou desde que a app a gerou. Não usa chave, certificado nem carimbo temporal de uma entidade de confiança, por isso quem alterar a foto pode calcular um hash novo e trocá-lo no relatório. Só serve de prova se o relatório original ficar guardado noutro lado, por exemplo se for enviado logo a outra pessoa.
@@ -142,5 +168,5 @@ O logcat não mostrou falhas nem ANR.
   - O NTP não é autenticado.
   - Quando as duas tentativas NTP falham, ou passam 6 s, vale a hora do sistema. A fonte fica indicada na foto.
   - A app não deteta localizações simuladas.
-- **As fotos ficam na cache da app**, que o sistema pode limpar quando falta espaço. Não são copiadas para a galeria.
+- **As provas ficam só no telemóvel**, na pasta privada da app. Não são copiadas para a galeria nem para a cópia de segurança na nuvem. Limpar os dados da app ou desinstalá-la apaga a vistoria em curso.
 - **A interface só está em português.** Os textos estão em `strings.xml`, prontos para tradução. O texto da marca de água e as fontes do tempo (`🔵 NTP`, `🟠 Sistema`) ficam fixos no código, porque fazem parte do formato da prova.

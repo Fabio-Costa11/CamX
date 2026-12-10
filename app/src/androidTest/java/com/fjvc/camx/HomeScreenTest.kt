@@ -35,13 +35,14 @@ class HomeScreenTest {
     private var discarded = 0
     private val started = mutableListOf<String>()
 
-    private fun showHome(savedPlate: String = "", savedProofCount: Int = 0, sessionLoaded: Boolean = true) {
+    private fun showHome(savedPlate: String = "", savedProofCount: Int = 0, sessionLoaded: Boolean = true, missingProofs: Int = 0) {
         compose.setContent {
             CamXTheme {
                 HomeScreen(
                     sessionLoaded = sessionLoaded,
                     savedPlate = savedPlate,
                     savedProofCount = savedProofCount,
+                    missingProofs = missingProofs,
                     onContinue = { continued++ },
                     onStartNew = { started += it },
                     onDiscard = { discarded++ },
@@ -63,6 +64,22 @@ class HomeScreenTest {
 
         compose.onNodeWithText(str(R.string.home_saved_title)).assertDoesNotExist()
         startButton().assertIsNotEnabled()
+    }
+
+    @Test
+    fun savedSessionWithLostFiles_saysHowManyProofsWereLost() {
+        showHome(savedPlate = "AA-00-AA", savedProofCount = 1, missingProofs = 2)
+
+        val lost = context.resources.getQuantityString(R.plurals.home_missing_proofs, 2, 2)
+        compose.onNodeWithText(lost).assertIsDisplayed()
+    }
+
+    @Test
+    fun savedSessionWithoutLostFiles_hasNoWarning() {
+        showHome(savedPlate = "AA-00-AA", savedProofCount = 1)
+
+        val lost = context.resources.getQuantityString(R.plurals.home_missing_proofs, 1, 1)
+        compose.onNodeWithText(lost).assertDoesNotExist()
     }
 
     @Test

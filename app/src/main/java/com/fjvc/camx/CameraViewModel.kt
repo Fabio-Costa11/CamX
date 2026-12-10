@@ -2,14 +2,16 @@ package com.fjvc.camx
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.*
 import android.location.Location
 import android.location.LocationManager
 import android.media.ExifInterface
-import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
@@ -39,15 +41,6 @@ import java.util.concurrent.Executor
 enum class FlashMode { OFF, ON, TORCH }
 enum class GpsStatus { IDLE, SEARCHING, FOUND }
 
-data class ProofResult(
-    val hash: String,
-    val imageUri: Uri,
-    val timestamp: Long,
-    val gps: String,
-    val timeSource: String,
-    val filePath: String
-)
-
 data class CameraUiState(
     val permissionsGranted: Boolean = false,
     val isProcessing: Boolean = false,
@@ -56,8 +49,10 @@ data class CameraUiState(
     val gpsStatus: GpsStatus = GpsStatus.IDLE,
     val gpsCoordinates: String = "",
     val sessionLoaded: Boolean = false, // A sessão guardada já foi lida (ou não existe).
+    val missingProofs: Int = 0, // Provas da sessão guardada cujo ficheiro já não existia ao abrir a app.
     val licensePlate: String = "",
     val capturedProofs: List<ProofResult> = emptyList(),
+    val lastSharedAt: Long? = null,
     val currentProofBeingProcessed: ProofResult? = null,
     val cameraSelector: CameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
 )
@@ -66,7 +61,6 @@ data class CameraUiState(
 class CameraViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
-        private const val SHARE_DIR = "partilha"
         const val MAX_PROOFS = 10
     }
 
@@ -76,76 +70,69 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     val uiState = _uiState.asStateFlow()
 
     private val fusedLocationClient: FusedLocationProviderClient = LocationServices.getFusedLocationProviderClient(application)
-    private val sessionManager = SessionManager(application)
+    // As provas ficam em filesDir, que o sistema não limpa; a cache só guarda as cópias enviadas.
+    private val repository = InspectionRepository(
+        sessions = SessionManager(application),
+        proofsDir = File(application.filesDir, "provas"),
+        shareDir = File(application.cacheDir, "partilha"),
+        legacyDir = application.cacheDir,
+    )
     private val timeManager = TimeManager(ApacheNtpClient())
 
+    // O seletor de partilha avisa por aqui quando o utilizador escolhe uma app de destino. Cancelar não
+    // avisa, por isso a vistoria só fica marcada como partilhada se o relatório saiu mesmo da app.
+    private val shareChosenAction = "${application.packageName}.SHARE_TARGET_CHOSEN"
+    private val shareChosenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            viewModelScope.launch { repository.markShared()?.let { showSession(it) } }
+        }
+    }
+
     init {
+        ContextCompat.registerReceiver(application, shareChosenReceiver, IntentFilter(shareChosenAction), ContextCompat.RECEIVER_NOT_EXPORTED)
         loadSession()
         checkLocationServicesEnabled()
+    }
+
+    override fun onCleared() {
+        getApplication<Application>().unregisterReceiver(shareChosenReceiver)
     }
     
     // --- LÓGICA DE SESSÃO ---
 
     private fun loadSession() {
         viewModelScope.launch {
-            val savedSession = sessionManager.loadSession()
-            if (savedSession != null && savedSession.licensePlate.isNotBlank()) {
-                val context = getApplication<Application>().applicationContext
-                val authority = "${context.packageName}.provider"
-                
-                val proofs = savedSession.proofs.mapNotNull { serializableProof ->
-                    try {
-                        val file = File(serializableProof.filePath)
-                        if (file.exists()) {
-                            ProofResult(
-                                hash = serializableProof.hash,
-                                timestamp = serializableProof.timestamp,
-                                gps = serializableProof.gps,
-                                timeSource = serializableProof.timeSource,
-                                filePath = serializableProof.filePath,
-                                imageUri = FileProvider.getUriForFile(context, authority, file)
-                            )
-                        } else { null }
-                    } catch (e: Exception) {
-                        Log.e("CameraViewModel", "Falha ao carregar URI: ${serializableProof.filePath}", e)
-                        null
-                    }
-                }
-                _uiState.update {
-                    it.copy(licensePlate = savedSession.licensePlate, capturedProofs = proofs)
-                }
+            val loaded = try {
+                repository.load()
+            } catch (e: Exception) {
+                Log.e("CameraViewModel", "Falha ao carregar a vistoria guardada", e)
+                InspectionRepository.Loaded(session = null, missingProofs = 0)
             }
-            _uiState.update { it.copy(sessionLoaded = true) }
-        }
-    }
-    
-    private fun saveCurrentSession() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val state = _uiState.value
-            if (state.licensePlate.isNotBlank()) {
-                val serializableProofs = state.capturedProofs.map { proof ->
-                    SerializableProofResult(
-                        hash = proof.hash,
-                        timestamp = proof.timestamp,
-                        gps = proof.gps,
-                        timeSource = proof.timeSource,
-                        filePath = proof.filePath
-                    )
-                }
-                sessionManager.saveSession(SessionData(state.licensePlate, serializableProofs))
-            }
+            showSession(loaded.session)
+            _uiState.update { it.copy(missingProofs = loaded.missingProofs, sessionLoaded = true) }
         }
     }
 
-    fun clearSession() {
-        viewModelScope.launch {
-            deleteProofFiles(_uiState.value.capturedProofs)
-            sessionManager.clearSession()
+    /** Mostra a vistoria [session] (null: nenhuma). */
+    private fun showSession(session: SessionData?) {
+        _uiState.update {
+            it.copy(
+                licensePlate = session?.licensePlate.orEmpty(),
+                capturedProofs = session?.proofs.orEmpty(),
+                lastSharedAt = session?.lastSharedAt,
+            )
         }
+    }
+
+    /** Termina a vistoria (depois de enviar) ou descarta-a: apaga as provas e a sessão guardada. */
+    fun finishInspection() {
+        viewModelScope.launch { repository.finish() }
         _uiState.update {
             it.copy(
                 licensePlate = "",
                 capturedProofs = emptyList(),
+                lastSharedAt = null,
+                missingProofs = 0,
                 currentProofBeingProcessed = null,
                 gpsStatus = GpsStatus.IDLE,
                 gpsCoordinates = str(R.string.gps_waiting_permissions),
@@ -155,17 +142,6 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         checkLocationServicesEnabled()
     }
 
-    private fun deleteProofFiles(proofs: List<ProofResult>) {
-        proofs.forEach { proof ->
-            try {
-                val file = File(proof.filePath)
-                if (file.exists()) { file.delete() }
-            } catch (e: Exception) {
-                Log.e("CameraViewModel", "Erro ao apagar ficheiro: ${e.message}")
-            }
-        }
-    }
-
     // --- MANIPULAÇÃO DE DADOS DA UI ---
 
     /**
@@ -173,25 +149,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
      * gravada nas fotos, por isso nunca passam para outra. O ecrã inicial pergunta antes de chamar isto.
      */
     fun startNewInspection(plate: String) {
-        deleteProofFiles(_uiState.value.capturedProofs)
-        _uiState.update { it.copy(licensePlate = plate.trim(), capturedProofs = emptyList(), currentProofBeingProcessed = null) }
-        saveCurrentSession()
-    }
-
-    private fun addProof(proof: ProofResult) {
-        _uiState.update { it.copy(capturedProofs = it.capturedProofs + proof, currentProofBeingProcessed = proof) }
-        saveCurrentSession()
+        _uiState.update {
+            it.copy(licensePlate = plate.trim(), capturedProofs = emptyList(), lastSharedAt = null, missingProofs = 0, currentProofBeingProcessed = null)
+        }
+        viewModelScope.launch { showSession(repository.startNew(plate)) }
     }
 
     fun removeProof(proof: ProofResult) {
-        _uiState.update { it.copy(capturedProofs = it.capturedProofs.filter { item -> item != proof }) }
-        try {
-            val file = File(proof.filePath)
-            if (file.exists()) { file.delete() }
-        } catch (e: Exception) {
-            Log.e("CameraViewModel", "Erro ao apagar ficheiro: ${e.message}")
-        }
-        saveCurrentSession()
+        viewModelScope.launch { showSession(repository.removeProof(proof)) }
     }
 
     fun onAnimationFinished() {
@@ -253,6 +218,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
+        // A matrícula da prova é a da vistoria no momento do toque.
+        val plate = _uiState.value.licensePlate
         viewModelScope.launch {
             _uiState.update { it.copy(isProcessing = true, currentProofBeingProcessed = null, gpsStatus = GpsStatus.SEARCHING, gpsCoordinates = str(R.string.gps_searching)) }
 
@@ -261,64 +228,56 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             getLocation { lat, long ->
                 val gpsString = "$lat, $long"
                 _uiState.update { it.copy(gpsStatus = GpsStatus.FOUND, gpsCoordinates = str(R.string.gps_found, gpsString)) }
-                captureAndProcessImage(imageCapture, lat, long, certifiedTime)
+                captureAndProcessImage(imageCapture, plate, lat, long, certifiedTime)
             }
         }
     }
 
     /**
-     * Partilha o relatório e termina a vistoria.
-     *
-     * A app de destino só lê as imagens depois de a sessão ser limpa, por isso as fotos são movidas
-     * (renomeadas, sem cópia) para cache/partilha antes de limpar a sessão. Essa pasta é esvaziada na
-     * partilha seguinte.
+     * Abre a partilha do relatório; a vistoria fica marcada como partilhada quando o utilizador escolhe a
+     * app de destino. A vistoria continua guardada: só termina quando o utilizador o pede,
+     * por isso cancelar a partilha (ou a app de destino falhar) não perde nada e o relatório pode ser
+     * reenviado. Partilham-se cópias das fotos (em cache/partilha), que a app de destino pode ler mesmo
+     * depois de a vistoria terminar.
      */
-    fun shareReportAndFinish() {
+    fun shareReport() {
         val context = getApplication<Application>().applicationContext
-        val proofs = _uiState.value.capturedProofs
-        if (proofs.isEmpty()) {
-            Toast.makeText(context, str(R.string.toast_nothing_to_share), Toast.LENGTH_SHORT).show()
-            clearSession()
-            return
-        }
+        viewModelScope.launch {
+            try {
+                val (session, files) = repository.copyForSharing() ?: return@launch
+                val authority = "${context.packageName}.provider"
+                val imageUris = ArrayList(files.map { FileProvider.getUriForFile(context, authority, it) })
 
-        val authority = "${context.packageName}.provider"
-        val shareDir = File(context.cacheDir, SHARE_DIR)
-        shareDir.listFiles()?.forEach { it.delete() }
-        shareDir.mkdirs()
-        val imageUris = ArrayList<Uri>()
-        proofs.forEach { proof ->
-            val source = File(proof.filePath)
-            val shared = File(shareDir, source.name)
-            if (!source.renameTo(shared)) source.copyTo(shared, overwrite = true)
-            imageUris += FileProvider.getUriForFile(context, authority, shared)
-        }
-
-        val separator = "--------------------------------------------------\n\n"
-        val shareTextBuilder = StringBuilder(str(R.string.report_header, _uiState.value.licensePlate)).append("\n").append(separator)
-        proofs.forEachIndexed { index, proof ->
-            val date = WatermarkText.formatDate(proof.timestamp)
-            shareTextBuilder.append(str(R.string.report_proof, index + 1, File(proof.filePath).name, proof.hash, date, proof.gps, proof.timeSource))
-                .append("\n").append(separator)
-        }
-        val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-            type = "image/jpeg"
-            putParcelableArrayListExtra(Intent.EXTRA_STREAM, imageUris)
-            putExtra(Intent.EXTRA_TEXT, shareTextBuilder.toString().trim())
-            putExtra(Intent.EXTRA_SUBJECT, str(R.string.share_subject, _uiState.value.licensePlate))
-            // O ClipData leva a permissão de leitura de todas as imagens através do seletor.
-            clipData = ClipData.newRawUri("Provas", imageUris.first()).apply {
-                imageUris.drop(1).forEach { addItem(ClipData.Item(it)) }
+                val separator = "--------------------------------------------------\n\n"
+                val shareTextBuilder = StringBuilder(str(R.string.report_header, session.licensePlate)).append("\n").append(separator)
+                session.proofs.forEachIndexed { index, proof ->
+                    val date = WatermarkText.formatDate(proof.timestamp)
+                    shareTextBuilder.append(str(R.string.report_proof, index + 1, File(proof.filePath).name, proof.hash, date, proof.gps, proof.timeSource))
+                        .append("\n").append(separator)
+                }
+                val shareIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "image/jpeg"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, imageUris)
+                    putExtra(Intent.EXTRA_TEXT, shareTextBuilder.toString().trim())
+                    putExtra(Intent.EXTRA_SUBJECT, str(R.string.share_subject, session.licensePlate))
+                    // O ClipData leva a permissão de leitura de todas as imagens através do seletor.
+                    clipData = ClipData.newRawUri("Provas", imageUris.first()).apply {
+                        imageUris.drop(1).forEach { addItem(ClipData.Item(it)) }
+                    }
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val targetChosen = PendingIntent.getBroadcast(
+                    context, 0, Intent(shareChosenAction).setPackage(context.packageName),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val chooser = Intent.createChooser(shareIntent, str(R.string.share_chooser_title), targetChosen.intentSender)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(chooser)
+            } catch (e: Exception) {
+                Log.e("CameraViewModel", "Falha ao abrir a partilha", e)
+                Toast.makeText(context, str(R.string.error_share), Toast.LENGTH_LONG).show()
             }
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(shareIntent, str(R.string.share_chooser_title)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(chooser)
-        } catch (e: Exception) {
-            Log.e("CameraViewModel", "Falha ao iniciar a partilha", e)
-        }
-        clearSession()
     }
 
     // --- FUNÇÕES PRIVADAS AUXILIARES ---
@@ -333,36 +292,42 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             .addOnFailureListener { handleCaptureError(str(R.string.error_gps, it.message.orEmpty())) }
     }
 
-    private fun captureAndProcessImage(imageCapture: ImageCapture, lat: Double, long: Double, time: CertifiedTime) {
+    private fun captureAndProcessImage(imageCapture: ImageCapture, plate: String, lat: Double, long: Double, time: CertifiedTime) {
         imageCapture.flashMode = when (_uiState.value.flashMode) {
             FlashMode.ON -> ImageCapture.FLASH_MODE_ON
             else -> ImageCapture.FLASH_MODE_OFF
         }
         val context = getApplication<Application>().applicationContext
-        val photoFile = File(context.cacheDir, "forensic_proof_${System.currentTimeMillis()}.jpg")
+        val photoFile = repository.newProofFile()
         val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
         imageCapture.takePicture(outputOptions, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                 viewModelScope.launch(Dispatchers.IO) {
                     try {
                         val gpsString = WatermarkText.formatGps(lat, long)
-                        val watermarkText = WatermarkText.build(_uiState.value.licensePlate, gpsString, time.timestamp, time.source)
+                        val watermarkText = WatermarkText.build(plate, gpsString, time.timestamp, time.source)
                         addWatermark(photoFile, watermarkText)
                         // SHA-256 do JPEG final (já com a marca de água): pode ser confirmado sobre o ficheiro partilhado.
                         val hash = sha256Hex(photoFile)
-                        val authority = "${context.packageName}.provider"
-                        val imageUri = FileProvider.getUriForFile(context, authority, photoFile)
-                        val result = ProofResult(hash, imageUri, time.timestamp, gpsString, time.source, photoFile.absolutePath)
+                        val result = ProofResult(hash, time.timestamp, gpsString, time.source, photoFile.absolutePath)
+                        val session = repository.addProof(plate, result)
                         withContext(Dispatchers.Main) {
-                            addProof(result)
-                            _uiState.update { it.copy(isProcessing = false) }
+                            if (session == null) {
+                                Toast.makeText(context, str(R.string.toast_capture_discarded), Toast.LENGTH_LONG).show()
+                                _uiState.update { it.copy(isProcessing = false) }
+                            } else {
+                                showSession(session)
+                                _uiState.update { it.copy(isProcessing = false, currentProofBeingProcessed = result) }
+                            }
                         }
                     } catch (e: Exception) {
+                        photoFile.delete()
                         handleCaptureError(str(R.string.error_process_image, e.message.orEmpty()))
                     }
                 }
             }
             override fun onError(exc: ImageCaptureException) {
+                photoFile.delete()
                 handleCaptureError(str(R.string.error_take_photo, exc.message.orEmpty()))
             }
         })

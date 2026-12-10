@@ -15,6 +15,10 @@
     <string name="home_title">Vistoria Forense</string>
     <string name="home_saved_title">Vistoria guardada</string>
     <string name="home_saved_summary">%1$s · %2$s</string>
+    <plurals name="home_missing_proofs">
+        <item quantity="one">%d prova perdeu-se: o ficheiro já não existe no telemóvel.</item>
+        <item quantity="other">%d provas perderam-se: os ficheiros já não existem no telemóvel.</item>
+    </plurals>
     <string name="home_continue">Continuar vistoria %1$s</string>
     <string name="home_discard">Descartar</string>
     <string name="home_or_new">Ou inicie uma vistoria nova</string>
@@ -47,15 +51,25 @@
     <string name="error_gps">Erro ao aceder ao GPS: %1$s</string>
     <string name="error_take_photo">Erro ao tirar foto: %1$s</string>
     <string name="error_process_image">Erro ao processar imagem: %1$s</string>
+    <string name="toast_capture_discarded">A vistoria mudou durante a captura: a foto foi descartada.</string>
 
     <!-- Revisão e relatório -->
     <string name="review_title">Revisão: %1$s</string>
     <string name="review_empty">Nenhuma foto capturada.</string>
     <string name="review_send">ENVIAR RELATÓRIO</string>
+    <string name="review_finish">TERMINAR</string>
+    <string name="review_last_shared">Relatório partilhado às %1$s</string>
+    <string name="delete_proof_title">Eliminar a prova #%1$d?</string>
+    <string name="delete_proof_text">A foto é apagada do telemóvel. Esta ação não pode ser desfeita.</string>
+    <string name="delete_proof_confirm">Eliminar</string>
+    <string name="finish_title">Terminar a vistoria %1$s?</string>
+    <string name="finish_text_shared">A vistoria é apagada do telemóvel, com %1$s. Termine só depois de confirmar que o relatório chegou ao destino.</string>
+    <string name="finish_text_not_shared">As provas atuais ainda não foram enviadas. Ao terminar, a vistoria é apagada do telemóvel, com %1$s, e não pode ser recuperada.</string>
+    <string name="finish_confirm">Terminar e apagar</string>
     <string name="cd_send">Enviar</string>
     <string name="cd_proof">Prova capturada</string>
     <string name="cd_delete">Eliminar</string>
-    <string name="toast_nothing_to_share">Não há fotos para partilhar.</string>
+    <string name="error_share">Não foi possível abrir a partilha.</string>
     <string name="share_chooser_title">Partilhar relatório</string>
     <string name="share_subject">Vistoria CamX - Matrícula: %1$s</string>
     <string name="report_header">RELATÓRIO DE VISTORIA - MATRÍCULA: %1$s</string>
