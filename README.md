@@ -113,7 +113,7 @@ Também se pode abrir a pasta no Android Studio e usar **Run**. Ao entrar na câ
 
 ### Testes automáticos
 
-42 testes JVM, em `app/src/test/`, e 19 testes de UI em Compose, em `app/src/androidTest/`. Em cada push e pull request para `master`, o GitHub Actions corre os testes JVM com o JDK 17 e compila os testes de UI (`.github/workflows/android.yml`). Os testes de UI precisam de um aparelho e correm-se à mão com `connectedDebugAndroidTest`. Os 19 passaram num emulador Pixel 8 (Android 15). Os 11 testes mais antigos do `HomeScreenTest` também passaram no Galaxy A35 (Android 17).
+42 testes JVM, em `app/src/test/`, e 19 testes de UI em Compose, em `app/src/androidTest/`. Em cada push e pull request para `master`, o GitHub Actions corre os testes JVM com o JDK 17 e compila os testes de UI (`.github/workflows/android.yml`). Os testes de UI precisam de um aparelho e correm-se à mão com `connectedDebugAndroidTest`. Os 19 passaram num emulador Pixel 8 (Android 15) e no Galaxy A35 (Android 17). No fim, o `connectedDebugAndroidTest` desinstala a app e apaga os seus dados. Num telemóvel com uma vistoria guardada, instala-se a app e o APK de teste com `adb install -r` e corre-se `adb shell am instrument -w com.fjvc.camx.test/androidx.test.runner.AndroidJUnitRunner`.
 
 **Testes JVM**
 
@@ -150,16 +150,24 @@ A app foi testada num Samsung Galaxy A35 com Android 17. Foram verificados:
 
 O logcat não mostrou falhas nem ANR.
 
-A gestão das provas (versão com as provas em `files/provas`) foi verificada num emulador Pixel 8 (Android 15). Foram verificados:
-- a atualização a partir da versão anterior, com a prova a mudar da cache para `files/provas` com o mesmo hash;
-- a partilha cancelada, que mantém a vistoria;
+A gestão das provas (versão com as provas em `files/provas`) foi verificada num emulador Pixel 8 (Android 15) e no Galaxy A35 (Android 17). Foram verificados:
+- a atualização a partir da versão anterior, com fotos reais a mudar da cache para `files/provas` com o mesmo hash;
+- uma foto nova, guardada em `files/provas`;
+- a partilha cancelada, que mantém a vistoria, e o reenvio do relatório;
 - a escolha de uma app de destino, que regista a hora da partilha;
-- a cache limpa pelo sistema (`pm trim-caches`) seguida do fecho forçado da app;
+- a cache limpa seguida do fecho forçado da app, e a app terminada pelo sistema em segundo plano. Nos dois casos, a vistoria volta ao reabrir.
+  - No emulador, a cache foi limpa pelo sistema (`pm trim-caches`).
+  - No A35, foi limpa só a cache da app.
 - a limpeza de fotos órfãs e de cópias antigas;
-- eliminar e terminar, ambos com confirmação;
+- eliminar e terminar, ambos com confirmação, e o aviso de terminar antes e depois de partilhar;
+- o envio desativado sem provas;
 - o aviso de prova perdida.
 
-Falta repetir estes pontos no A35.
+O logcat do A35 não mostrou falhas nem ANR.
+
+Duas coisas não foram verificadas no telemóvel:
+- A exclusão da cópia de segurança na nuvem. As regras estão no APK, mas testá-la obrigava a enviar uma cópia para a nuvem.
+- A captura que termina depois de a matrícula mudar. É difícil de provocar à mão e está coberta pelos testes JVM.
 
 ## Limitações
 
@@ -168,5 +176,6 @@ Falta repetir estes pontos no A35.
   - O NTP não é autenticado.
   - Quando as duas tentativas NTP falham, ou passam 6 s, vale a hora do sistema. A fonte fica indicada na foto.
   - A app não deteta localizações simuladas.
+- **"Relatório partilhado" quer dizer que foi escolhida uma app de destino, não que o relatório chegou.** O Android não informa a app sobre o envio: a hora aparece mesmo que a app de destino seja fechada sem enviar. Por isso, o aviso de Terminar pede para confirmar primeiro que o relatório chegou.
 - **As provas ficam só no telemóvel**, na pasta privada da app. Não são copiadas para a galeria nem para a cópia de segurança na nuvem. Limpar os dados da app ou desinstalá-la apaga a vistoria em curso.
 - **A interface só está em português.** Os textos estão em `strings.xml`, prontos para tradução. O texto da marca de água e as fontes do tempo (`🔵 NTP`, `🟠 Sistema`) ficam fixos no código, porque fazem parte do formato da prova.
