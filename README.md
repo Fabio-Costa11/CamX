@@ -6,6 +6,10 @@ CamX é uma app Android para registar vistorias com fotografias, por exemplo o e
 
 O objetivo é dar a cada foto um registo de **quando** e **onde** foi tirada, difícil de contestar sem ser preciso confiar no relógio do telemóvel.
 
+📥 **[Descarregar o APK](https://github.com/Fabio-Costa11/CamX/releases/latest)** (Android 8.0 ou superior, com câmara e GPS)
+
+> 🇬🇧 **In English:** CamX is an Android app for photo inspections, such as recording a vehicle's condition at handover and return. Each photo is stamped with the licence plate, GPS coordinates and date and time (from NTP when online), and is identified by the SHA-256 hash of the final file. The inspection is shared as a report with the images and each proof's data and hash. Built with Kotlin, Jetpack Compose, CameraX, Fused Location and DataStore, using MVVM. It has 61 automated tests (42 JVM and 19 Compose UI tests) and was tested by hand on a Samsung Galaxy A35. The interface is in Portuguese. A demo APK is available under [Releases](https://github.com/Fabio-Costa11/CamX/releases/latest).
+
 ## Capturas
 
 | Início | Câmara | Revisão | Foto final |
@@ -99,7 +103,7 @@ Requisitos:
 - Um telemóvel com Android 8.0 (API 26) ou superior, câmara e GPS. No emulador, a câmara e o GPS são simulados.
 
 ```bash
-git clone <url-do-repositório>
+git clone https://github.com/Fabio-Costa11/CamX.git
 cd CamX
 ./gradlew assembleDebug          # Windows: gradlew.bat assembleDebug
 adb install app/build/outputs/apk/debug/app-debug.apk
