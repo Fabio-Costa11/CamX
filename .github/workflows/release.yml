@@ -1,9 +1,9 @@
 name: Release APK
 
-# Ao publicar uma tag "v*" (por exemplo v1.0), compila o APK e cria a Release com ele anexado.
+# Ao publicar uma Release (no GitHub: Releases > Draft a new release), compila o APK e anexa-o a essa Release.
 on:
-  push:
-    tags: [ 'v*' ]
+  release:
+    types: [ published ]
 
 permissions:
   contents: write
@@ -30,14 +30,12 @@ jobs:
       - name: Compilar o APK
         run: ./gradlew assembleDebug --stacktrace
 
-      - name: Criar a Release com o APK
+      - name: Anexar o APK à Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          APK="CamX-${GITHUB_REF_NAME}.apk"
+          TAG="${{ github.event.release.tag_name }}"
+          APK="CamX-${TAG}.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$APK"
-          gh release create "$GITHUB_REF_NAME" "$APK" \
-            --title "CamX ${GITHUB_REF_NAME}" \
-            --notes "APK de demonstração para Android 8.0 ou superior, com câmara e GPS, assinado com uma chave de debug. Para instalar, abre o ficheiro no telemóvel e permite a instalação de apps desta origem. Se já tiveres outra versão instalada a partir de uma Release, desinstala-a primeiro (isso apaga a vistoria em curso).
-
-          Demo APK for Android 8.0+ with camera and GPS, signed with a debug key. Open the file on your phone and allow installs from this source. If you installed an earlier release, uninstall it first (this deletes the inspection in progress)."
+          gh release upload "$TAG" "$APK" --clobber
