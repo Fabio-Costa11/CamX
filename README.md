@@ -1,10 +1,10 @@
-# CamX — vistoria fotográfica com prova de hora e local
+# CamX — vistoria fotográfica com registo de hora e local
 
 [![Android CI](https://github.com/Fabio-Costa11/CamX/actions/workflows/android.yml/badge.svg?branch=master)](https://github.com/Fabio-Costa11/CamX/actions/workflows/android.yml)
 
 CamX é uma app Android para registar vistorias com fotografias, por exemplo o estado de um veículo na entrega e na devolução. Cada foto leva uma marca de água com a matrícula, as coordenadas GPS e a data e a hora (obtidas por NTP sempre que há rede), e fica identificada pelo SHA-256 do ficheiro final. No fim, a vistoria é partilhada como relatório: as imagens e um texto com os dados e o hash de cada prova.
 
-O objetivo é dar a cada foto um registo de **quando** e **onde** foi tirada, difícil de contestar sem ser preciso confiar no relógio do telemóvel.
+O objetivo é dar a cada foto um registo de **quando** e **onde** foi tirada e permitir detetar alterações posteriores ao ficheiro. Não é uma certificação: a hora e o local podem ser falsificados, como explicam as [limitações](#limitações).
 
 📥 **[Descarregar o APK](https://github.com/Fabio-Costa11/CamX/releases/latest)** (Android 8.0 ou superior, com câmara e GPS)
 
@@ -16,7 +16,7 @@ O objetivo é dar a cada foto um registo de **quando** e **onde** foi tirada, di
 |:---:|:---:|:---:|:---:|
 | <img src="docs/screenshots/inicio.png" width="200" alt="Ecrã inicial com a vistoria guardada AA-00-AA, três provas, o botão Continuar vistoria e a opção de iniciar outra"> | <img src="docs/screenshots/camera.png" width="200" alt="Pré-visualização da câmara com matrícula, estado do GPS, flash, troca de câmara, captura e revisão"> | <img src="docs/screenshots/revisao.png" width="200" alt="Ecrã de revisão com três provas em grelha"> | <img src="docs/screenshots/foto-final.png" width="200" alt="Foto final com a marca de água"> |
 
-As capturas foram tiradas num Samsung Galaxy A35 com a matrícula de teste `AA-00-AA`. A barra de estado foi cortada. Na foto final, as coordenadas GPS foram tapadas com uma barra preta por privacidade, e a imagem foi reduzida para 1080×1440. A hora, a matrícula e a fonte do tempo estão como a app os gera.
+As capturas usam a matrícula de teste `AA-00-AA`. A do ecrã inicial é de um emulador Pixel 8 (Android 15); as outras são de um Samsung Galaxy A35. A barra de estado foi cortada. Na foto final, as coordenadas GPS foram tapadas com uma barra preta por privacidade, e a imagem foi reduzida para 1080×1440. A hora, a matrícula e a fonte do tempo estão como a app os gera.
 
 ## Funcionalidades
 
@@ -32,7 +32,7 @@ As capturas foram tiradas num Samsung Galaxy A35 com a matrícula de teste `AA-0
   - troca entre câmara traseira e frontal.
 - **Permissões:** a app pede acesso à câmara e à localização ao entrar na câmara.
 - **GPS:** cada captura pede uma localização de alta precisão ao Fused Location Provider. O estado aparece na barra superior: a aguardar, 🟡 a procurar, 🟢 coordenadas.
-- **Hora certificada:** a hora vem de `time.google.com` por NTP, com 2 tentativas de 3 s e um limite de 6 s para toda a espera, DNS incluído. Se ambas falharem, a app usa o relógio do sistema. A fonte fica escrita na foto: `🔵 NTP` ou `🟠 Sistema`.
+- **Hora de rede (NTP):** a hora vem de `time.google.com` por NTP, com 2 tentativas de 3 s e um limite de 6 s para toda a espera, DNS incluído. Se ambas falharem, a app usa o relógio do sistema. A fonte fica escrita na foto: `🔵 NTP` ou `🟠 Sistema`.
 - **Marca de água:** cada foto leva a matrícula, o GPS, a data/hora com fuso horário e a fonte do tempo. O texto é proporcional à resolução e a orientação da foto é corrigida.
 - **Hash SHA-256 do ficheiro:** é calculado sobre o JPEG final, já com a marca de água, e guardado com a prova. Qualquer pessoa pode confirmá-lo sobre a imagem recebida:
   ```bash
@@ -176,10 +176,12 @@ Duas coisas não foram verificadas no telemóvel:
 ## Limitações
 
 - **O hash prova a integridade do ficheiro, mas não é uma assinatura legal.** Mostra que a imagem não mudou desde que a app a gerou. Não usa chave, certificado nem carimbo temporal de uma entidade de confiança, por isso quem alterar a foto pode calcular um hash novo e trocá-lo no relatório. Só serve de prova se o relatório original ficar guardado noutro lado, por exemplo se for enviado logo a outra pessoa.
-- **A hora e o local podem ser falsificados num telemóvel comprometido.**
+- **A hora e o local podem ser falsificados, mesmo sem alterar a app.**
+  - Quando as duas tentativas NTP falham, ou passam 6 s, vale a hora do sistema. Basta estar sem rede e mudar o relógio do telemóvel. A fonte `🟠 Sistema` fica indicada na foto.
+  - A app não deteta localizações simuladas nem as assinala na foto.
   - O NTP não é autenticado.
-  - Quando as duas tentativas NTP falham, ou passam 6 s, vale a hora do sistema. A fonte fica indicada na foto.
-  - A app não deteta localizações simuladas.
+  - Num teste no emulador, com o relógio em 2020, sem rede e com a localização simulada, a app gerou uma foto com data e local falsos e um hash correto.
+- **A hora gravada é anterior à foto.** A app obtém primeiro a hora, depois a localização, e só então fotografa. Em seis capturas medidas no emulador, a diferença foi de 3,8 a 14,2 s. Não foi medida num telemóvel.
 - **"Relatório partilhado" quer dizer que foi escolhida uma app de destino, não que o relatório chegou.** O Android não informa a app sobre o envio: a hora aparece mesmo que a app de destino seja fechada sem enviar. Por isso, o aviso de Terminar pede para confirmar primeiro que o relatório chegou.
 - **As provas ficam só no telemóvel**, na pasta privada da app. Não são copiadas para a galeria nem para a cópia de segurança na nuvem. Limpar os dados da app ou desinstalá-la apaga a vistoria em curso.
 - **A interface só está em português.** Os textos estão em `strings.xml`, prontos para tradução. O texto da marca de água e as fontes do tempo (`🔵 NTP`, `🟠 Sistema`) ficam fixos no código, porque fazem parte do formato da prova.

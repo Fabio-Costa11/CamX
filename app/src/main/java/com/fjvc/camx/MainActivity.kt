@@ -159,7 +159,7 @@ fun HomeScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(imageVector = Icons.Default.NoPhotography, contentDescription = stringResource(R.string.cd_app_logo), modifier = Modifier.size(120.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(imageVector = Icons.Default.PhotoCamera, contentDescription = stringResource(R.string.cd_app_logo), modifier = Modifier.size(120.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(modifier = Modifier.height(16.dp))
         Text(stringResource(R.string.home_title), style = MaterialTheme.typography.headlineLarge)
         Spacer(modifier = Modifier.height(32.dp))
