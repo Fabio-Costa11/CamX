@@ -48,7 +48,7 @@ As capturas usam a matrícula de teste `AA-00-AA`. A do ecrã inicial é de um e
   - Sem provas, o botão de envio fica desativado.
 - **Sessão persistente:** a vistoria em curso é guardada em DataStore. Ao reabrir a app, ou ao voltar da câmara, o ecrã inicial oferece continuá-la.
   - As provas ficam em `files/provas`, uma pasta privada da app que o sistema não limpa.
-  - Ao arrancar, a app muda para lá as provas gravadas pela versão 1.0, que ficavam na cache.
+  - Ao arrancar, a app muda para lá as provas gravadas por versões anteriores à primeira Release, que ficavam na cache.
   - Se o ficheiro de uma prova tiver desaparecido, o ecrã inicial avisa quantas se perderam.
   - As fotos de capturas interrompidas e as cópias enviadas há mais de 24 h são apagadas.
   - As provas e a sessão ficam fora da cópia de segurança na nuvem.
@@ -126,8 +126,8 @@ Também se pode abrir a pasta no Android Studio e usar **Run**. Ao entrar na câ
 | `TimeManagerTest` | 7 | NTP à primeira tentativa; falha seguida de sucesso; duas falhas (timeout, DNS, outra exceção), que caem para `🟠 Sistema`; um pedido bloqueado, cortado no limite total |
 | `FileHashingTest` | 3 | SHA-256 com os vetores do NIST: ficheiro vazio, "abc" e um milhão de "a" (lido em vários blocos) |
 | `WatermarkTextTest` | 4 | Texto da marca de água com e sem GPS; data no fuso pedido; coordenadas negativas |
-| `SessionSerializationTest` | 7 | Sessão em JSON, ida e volta, com e sem a hora da partilha; sessão gravada pela versão 1.0; campos desconhecidos ignorados; JSON vazio, em falta ou corrompido |
-| `InspectionRepositoryTest` | 15 | Provas fora da cache; partilha cancelada, cache limpa e processo reiniciado sem perder provas; migração da versão 1.0; provas sem ficheiro contadas; limpeza de órfãs e de cópias antigas; cópias de partilha; nova vistoria, eliminar e terminar apagam os ficheiros certos; prova de outra matrícula descartada |
+| `SessionSerializationTest` | 7 | Sessão em JSON, ida e volta, com e sem a hora da partilha; sessão gravada por uma versão antiga; campos desconhecidos ignorados; JSON vazio, em falta ou corrompido |
+| `InspectionRepositoryTest` | 15 | Provas fora da cache; partilha cancelada, cache limpa e processo reiniciado sem perder provas; migração das provas antigas que estavam na cache; provas sem ficheiro contadas; limpeza de órfãs e de cópias antigas; cópias de partilha; nova vistoria, eliminar e terminar apagam os ficheiros certos; prova de outra matrícula descartada |
 | `InspectionStartTest` | 6 | Decisão do ecrã inicial: continuar, começar ou pedir confirmação; comparação de matrículas |
 
 **Testes de UI**
